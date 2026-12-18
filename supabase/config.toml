@@ -1,0 +1,27 @@
+# Minimal config so the Supabase CLI (`supabase link`, `supabase db push`, `supabase start`) works.
+project_id = "lp-showdown"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[auth]
+enabled = true
+# Local development only. For the hosted project set Site URL / Redirect URLs in the dashboard (see README).
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/**"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+otp_length = 6
+otp_expiry = 3600
+
+[auth.email.template.magic_link]
+subject = "Your LP SHOWDOWN sign-in"
+content_path = "./templates/magic_link.html"
+
+[auth.email.template.confirmation]
+subject = "Your LP SHOWDOWN sign-in"
+content_path = "./templates/magic_link.html"

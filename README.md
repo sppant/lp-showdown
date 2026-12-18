@@ -1,0 +1,137 @@
+# LP SHOWDOWN
+
+**Two songs. One choice. One winner. Every day.**
+An unofficial, fan-made daily Linkin Park song tournament. Each day two songs face off; the community votes; at
+**midnight Eastern Time** the winner advances and the loser is eliminated, until one champion remains.
+
+* **Frontend:** React · TypeScript · Vite · Tailwind · Framer Motion · Lucide — a static site for GitHub Pages
+* **Backend:** Supabase (PostgreSQL, Row Level Security, `SECURITY DEFINER` functions, Auth magic-link/OTP, `pg_cron`)
+* No server of your own, no paid infrastructure required. Only the public anon key ever reaches the browser.
+
+> Not affiliated with Linkin Park or their labels. No official artwork is used: covers are original, generated SVGs, and each
+> song's `artwork_url` can be set later (admin page) to properly licensed images.
+
+---
+
+## How it works
+
+| Concern | Where it lives |
+|---|---|
+| Schema, constraints, indexes | `supabase/migrations/0001_schema.sql` |
+| Tournament engine, voting, read models, admin RPCs | `supabase/migrations/0002_engine.sql` |
+| Row Level Security + grants | `supabase/migrations/0003_security.sql` |
+| Scheduler (`pg_cron`, every minute) | `supabase/migrations/0004_schedule.sql` |
+| Song catalogue (source of truth) | `supabase/seed/songs.json` → `supabase/seed.sql` (`npm run seed:build`) |
+
+**Voting is enforced in the database, never the browser.** Clients can only *read* public tables. Writing a vote goes through
+`cast_vote(matchup, song)`, which requires an authenticated user and (together with a `BEFORE INSERT` trigger) enforces: one vote
+per user per matchup (`unique`), song must belong to the matchup, matchup must be `open`, the tournament must not be paused, and
+`now() < ends_at`. Votes are immutable. Live tallies live in a table clients cannot read; `get_home()` reveals the distribution
+only to a user who has voted (everyone else gets just the total) and to everybody once a matchup is finalized.
+
+**The tournament runs without anyone visiting.** `pg_cron` calls `run_tick()` every minute. The tick is idempotent and
+processes *everything overdue*: it finalizes any open matchup past its deadline (winner advances, loser eliminated), builds the
+next round when a round completes, and opens the next matchup. If runs are missed (outage/maintenance) the next run recovers;
+the next matchup then gets a full voting day (it starts at `max(previous deadline, start of today in ET)`). Finalization takes a row
+lock, so double-runs, overlapping runs and in-flight votes can never eliminate a song twice or create duplicate matchups.
+
+**Deadlines** are `America/New_York` midnights computed by PostgreSQL (`et_next_midnight`), so DST is automatic (a day can be 23 or
+25 hours). The browser countdown only *displays* the server's `ends_at` and corrects for device clock skew using the server's time.
+
+**Bracket rules**
+* Songs are ordered deterministically by `md5(seed || slug)`, paired (1v2, 3v4 …). Same seed ⇒ same bracket; every song appears once.
+* Odd rounds: the last song gets a **bye** (stored as a pre-finalized row). N songs ⇒ exactly N−1 daily matchups.
+* **Ties (including 0–0)** go to Song A (the song placed first in the bracket); the matchup is flagged `decided_by_tiebreak` and
+  the UI labels it. Change this in `_finalize_matchup` if you prefer another rule.
+* Pause: blocks votes and holds the scheduler; on resume an overdue matchup is given a fresh window to the next ET midnight.
+
+## Song catalogue
+
+100 studio-album tracks across the 8 albums; **84 are eligible by default**. Track names, order and counts were checked against
+MusicBrainz's data for the standard US/XE releases (12 / 13 / 12 / 15 / 12 / 12 / 10 / 11 tracks), and the three From Zero
+deluxe bonus tracks against the 2025 deluxe release. Per-track flags are editorial and configurable:
+
+* `is_interlude` (excluded by default): instrumentals, spoken samples and transitional pieces — *Cure for the Itch, Foreword, Session,
+  Wake, The Radiance, Empty Spaces, Jornada del Muerto, Wisdom Justice and Love, Fallout, Tinfoil, The Summoning, Drawbar,
+  From Zero (Intro)*. Please sanity-check these calls; flip any flag in `songs.json` (or in the admin catalogue) before launch.
+* `is_bonus_track` (excluded by default): *Up From the Bottom, Unshatter, Let You Fade* (From Zero deluxe).
+* Not included: live/remix/demo/alternate versions and unreleased material. Per-edition bonus tracks on other albums were not
+  added because they could not be verified.
+
+Choose whether to include bonus/interlude tracks when you initialize the tournament (admin page).
+
+---
+
+## Setup
+
+### 1. Supabase (≈10 minutes)
+
+1. Create a project at [supabase.com](https://supabase.com) (free tier is enough).
+2. **Run the migrations in order**, either with the CLI
+   ```bash
+   npm i -g supabase            # or: brew install supabase/tap/supabase
+   supabase link --project-ref YOUR-PROJECT-REF
+   supabase db push             # applies supabase/migrations/*.sql
+   ```
+   or by pasting `0001`…`0004` into **SQL Editor** one after another.
+3. **Load the catalogue:** paste `supabase/seed.sql` into the SQL Editor (safe to re-run), *or* use the admin page's
+   "Load bundled catalogue" button later.
+4. **Scheduler:** `0004_schedule.sql` enables `pg_cron` and schedules `lp-showdown-tick`. Confirm under
+   *Database → Extensions* that `pg_cron` is on, and that `select * from cron.job;` shows the job. (If your plan can't use
+   `pg_cron`, call `select public.run_tick();` every minute from any scheduler with the **service-role** key — never from the browser.)
+5. **Auth → URL Configuration:** Site URL = your Pages URL (e.g. `https://USER.github.io/REPO/`); add the same under *Redirect URLs*
+   (and `http://localhost:5173/**` for local dev).
+6. **Auth → Emails:** paste `supabase/templates/magic_link.html` into **both** *Magic Link* and *Confirm signup* so the email
+   contains the one-click link *and* a 6-digit code (the code works across devices). The built-in mailer is rate-limited; configure
+   custom SMTP before launch.
+7. **Create your admin:** sign in once on the site, then in the SQL Editor:
+   ```sql
+   insert into public.admins (user_id) select id from auth.users where email = 'you@example.com';
+   ```
+8. **Start the tournament:** open `/admin` → *Load bundled catalogue* (if you skipped step 3) → choose seed / bonus / interludes /
+   start time → *Start tournament*. Matchup #1 opens immediately and closes at the next midnight ET.
+
+Secrets: the **service-role key is never used by the frontend** and is not needed anywhere in this repo.
+
+### 2. Local development
+
+```bash
+cp .env.example .env.local   # fill VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+npm install
+npm run dev                  # http://localhost:5173
+npm run dev:fixtures         # UI with in-memory placeholder data — no Supabase needed (dev only, clearly labelled)
+```
+
+### 3. GitHub Pages
+
+1. Push to a GitHub repo whose default branch is `main`.
+2. **Settings → Pages → Source: GitHub Actions.**
+3. **Settings → Secrets and variables → Actions → Variables**, add:
+   | Variable | Value |
+   |---|---|
+   | `VITE_SUPABASE_URL` | `https://YOUR-REF.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | the **anon / public** key |
+   | `VITE_BASE_PATH` | *optional.* Defaults to `/<repo-name>/`. Use `/` for a custom domain or a `USER.github.io` repo. |
+4. Push to `main` — `.github/workflows/deploy.yml` runs typecheck + all tests, builds, and deploys.
+
+Routing on Pages: the app uses real URLs (`/hall-of-fame`, `/statistics`, `/admin`) with `basename` taken from the Vite base. The
+build copies `index.html` to `404.html`, so refreshing or deep-linking any route serves the SPA.
+
+## Tests
+
+```bash
+npm test          # 83 tests
+npm run typecheck
+```
+
+* `tests/db/*` run the **actual migrations in PostgreSQL** (PGlite, in-process WASM): voting rules, RLS/privileges, bracket
+  construction (84-song catalogue, odd sizes, byes), progression, a full tournament to one champion for many sizes, idempotent
+  finalization, outage recovery, pause/resume, ET midnight and DST edges, admin authorization.
+* `tests/lib/time.test.ts` cross-checks the client's ET-midnight maths against the database function across two years incl. DST edges.
+* `tests/ui/*` cover loading/error/voting/confirmation/closed/paused/champion states, the auth flow, the countdown, and the
+  mobile-stacking layout classes (jsdom checks classes; real-viewport appearance was checked by hand in a browser).
+
+### Not verified in this repo (needs your Supabase project / GitHub)
+* A live Supabase project: `pg_cron` actually firing, PostgREST exposure of the RPCs, magic-link email delivery and the redirect.
+* The GitHub Actions workflow run itself.
+* Behavior under heavy concurrent voting on real Postgres (the logic is lock-based, but only single-connection tests were run).

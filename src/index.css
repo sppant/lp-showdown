@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { background: #050505; color: #f4f1ec; color-scheme: dark; -webkit-text-size-adjust: 100%; }
+  body { min-height: 100dvh; font-family: 'Inter Variable', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow-x: hidden; }
+  ::selection { background: #e1251b; color: #fff; }
+  :focus-visible { outline: 2px solid #ff3b2f; outline-offset: 3px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+}
+
+@layer components {
+  .display { font-family: 'Anton', Impact, 'Arial Narrow Bold', sans-serif; text-transform: uppercase; line-height: 0.92; letter-spacing: 0.005em; font-weight: 400; }
+  .label { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.18em; color: #a9a6a1; }
+  .rule { border-top: 1px solid rgba(244, 241, 236, 0.1); }
+  .btn { @apply inline-flex items-center justify-center gap-2 px-6 py-4 font-display uppercase tracking-wider text-lg transition-all duration-200 select-none; }
+  .btn-red { @apply btn bg-blood text-white hover:bg-blood-bright active:translate-y-px; }
+  .btn-ghost { @apply btn border border-white/20 text-bone hover:border-white/60 hover:bg-white/5; }
+  .field { @apply w-full bg-ink-800 border border-white/15 px-4 py-3 text-bone placeholder:text-bone-mute focus:border-blood focus:outline-none; }
+}
+
+/* Film grain + vignette. Pure CSS/SVG, no assets, disabled for reduced-motion-sensitive users' comfort. */
+.grain::after {
+  content: ''; position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: 0.09; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.vignette::before {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(225, 37, 27, 0.10), transparent 55%), radial-gradient(90% 70% at 50% 100%, rgba(0,0,0,0.7), transparent 70%);
+}
+
+.scan { background-image: repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 4px); }
+
+@keyframes pulse-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
+.pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot { animation: none; }
+  * { scroll-behavior: auto !important; }
+}

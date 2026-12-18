@@ -1,0 +1,10 @@
+<!-- Paste into Supabase Dashboard → Authentication → Emails, for BOTH "Magic Link" and "Confirm signup".
+     {{ .ConfirmationURL }} = one-click link, {{ .Token }} = 6-digit code (used by the in-app code box). -->
+<div style="font-family:Arial,Helvetica,sans-serif;background:#050505;color:#f4f1ec;padding:32px">
+  <h1 style="margin:0 0 8px;letter-spacing:2px">LP SHOWDOWN</h1>
+  <p>Tap to sign in and cast your vote:</p>
+  <p><a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#e1251b;color:#fff;padding:14px 22px;text-decoration:none;font-weight:bold">SIGN IN</a></p>
+  <p>Or enter this code on the site:</p>
+  <p style="font-size:32px;letter-spacing:8px;font-weight:bold">{{ .Token }}</p>
+  <p style="color:#a9a6a1;font-size:12px">Unofficial fan project. If you didn’t request this, ignore this email.</p>
+</div>

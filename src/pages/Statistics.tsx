@@ -1,0 +1,93 @@
+import type { ReactNode } from 'react';
+import { PageTitle, Section, ErrorState, EmptyState, ConfigNeeded } from '@/components/StateBlocks';
+import { useAuth } from '@/lib/auth';
+import { getStats } from '@/lib/api';
+import { useAsync } from '@/lib/useAsync';
+import { splitPercent } from '@/lib/percent';
+import type { Highlight } from '@/lib/types';
+
+function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: string }) {
+  return (
+    <div className="border-t border-white/10 pt-4">
+      <p className="label">{label}</p>
+      <p className="display mt-2 text-6xl sm:text-7xl" data-testid={`stat-${label.toLowerCase().replace(/\s+/g, '-')}`}>{value}</p>
+      {sub && <p className="label mt-2 text-bone-mute">{sub}</p>}
+    </div>
+  );
+}
+
+function Moment({ title, h }: { title: string; h: Highlight | null | undefined }) {
+  if (!h) return <div className="border border-white/10 p-6"><p className="label">{title}</p><p className="mt-3 text-bone-dim">Not available until a matchup with votes is complete.</p></div>;
+  const s = splitPercent(h.winner_votes, h.loser_votes);
+  return (
+    <div className="border border-white/10 p-6">
+      <p className="label text-blood-bright">{title}</p>
+      <p className="display mt-3 text-4xl sm:text-5xl">{h.winner.title}</p>
+      <p className="mt-1 text-bone-dim">over {h.loser.title}</p>
+      <p className="mt-4 font-mono text-lg font-bold">{h.winner_votes.toLocaleString('en-US')} – {h.loser_votes.toLocaleString('en-US')} <span className="text-bone-dim">({s.a}% – {s.b}%)</span></p>
+      <p className="label mt-1">{h.stage} · margin {h.margin.toLocaleString('en-US')} {h.margin === 1 ? 'vote' : 'votes'}</p>
+    </div>
+  );
+}
+
+export default function Statistics() {
+  const { configured } = useAuth();
+  const { data, error, loading, reload } = useAsync(() => (configured ? getStats() : Promise.reject(new Error('NOT_CONFIGURED'))), [configured]);
+  const albums = data?.albums ?? [];
+  const maxEntered = Math.max(1, ...albums.map((a) => a.entered));
+  return (
+    <>
+      <PageTitle eyebrow="Straight from the database" title="Statistics" />
+      <Section>
+        {!configured ? <ConfigNeeded /> : loading ? <p role="status" className="label">Crunching…</p>
+          : error ? <ErrorState error={error} onRetry={reload} />
+          : !data?.tournament ? <EmptyState title="No data yet">Statistics appear once the tournament begins.</EmptyState>
+          : (
+            <div className="space-y-16">
+              <div className="grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+                <Stat label="Total votes" value={(data.total_votes ?? 0).toLocaleString('en-US')} />
+                <Stat label="Completed matchups" value={`${data.completed_matchups ?? 0}`} sub={`of ${data.tournament.total_matchups}`} />
+                <Stat label="Participating songs" value={`${data.songs ?? 0}`} sub={`${data.songs_alive ?? 0} still alive`} />
+                <Stat label="Stage" value={<span className="text-4xl sm:text-5xl">{data.stage}</span>} />
+              </div>
+
+              {data.champion && (
+                <div className="border border-blood/60 p-8">
+                  <p className="label text-blood-bright">★ Current champion</p>
+                  <p className="display mt-2 text-6xl sm:text-7xl">{data.champion.title}</p>
+                  <p className="label mt-3">{data.champion.album} · {data.champion.release_year}</p>
+                </div>
+              )}
+
+              <div className="grid gap-6 md:grid-cols-2">
+                <Moment title="Closest matchup" h={data.closest} />
+                <Moment title="Biggest victory" h={data.biggest_victory} />
+              </div>
+
+              <div>
+                <h2 className="display text-4xl sm:text-5xl">Album survival</h2>
+                <p className="mt-2 max-w-xl text-bone-dim">
+                  {data.best_album && data.best_album.alive > 0
+                    ? <>Most successful so far: <strong className="text-white">{data.best_album.album}</strong> with {data.best_album.alive} surviving {data.best_album.alive === 1 ? 'song' : 'songs'}.</>
+                    : 'Songs still in the running, by album.'}
+                </p>
+                <ul className="mt-6 space-y-4" data-testid="album-bars">
+                  {albums.map((a) => (
+                    <li key={a.album}>
+                      <div className="flex items-baseline justify-between gap-4">
+                        <span className="font-semibold">{a.album} <span className="text-bone-mute">· {a.release_year}</span></span>
+                        <span className="font-mono text-sm text-bone-dim">{a.alive} / {a.entered} alive · {a.wins} {a.wins === 1 ? 'win' : 'wins'}</span>
+                      </div>
+                      <div className="mt-2 h-3 bg-white/10" style={{ width: `${(a.entered / maxEntered) * 100}%` }} aria-hidden>
+                        <div className="h-full bg-blood" style={{ width: `${(a.alive / Math.max(1, a.entered)) * 100}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+      </Section>
+    </>
+  );
+}

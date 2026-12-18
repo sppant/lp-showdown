@@ -1,0 +1,72 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { supabase, isConfigured } from './supabase';
+import { isAdmin as fetchIsAdmin } from './api';
+import { ApiError } from './errors';
+
+export interface AuthValue {
+  configured: boolean;
+  loading: boolean;
+  email: string | null;
+  isAdmin: boolean;
+  /** Sends a magic link (and a 6-digit code, if the email template includes {{ .Token }}). */
+  signInWithEmail: (email: string) => Promise<void>;
+  verifyCode: (email: string, code: string) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const Ctx = createContext<AuthValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(isConfigured);
+  const [admin, setAdmin] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setSession(data.session);
+      setLoading(false);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_evt, s) => setSession(s));
+    return () => { active = false; sub.subscription.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!session) { setAdmin(false); return; }
+    fetchIsAdmin().then((v) => active && setAdmin(v));
+    return () => { active = false; };
+  }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const signInWithEmail = useCallback(async (email: string) => {
+    if (!supabase) throw new ApiError('NOT_CONFIGURED');
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`, shouldCreateUser: true },
+    });
+    if (error) throw new Error(error.message);
+  }, []);
+
+  const verifyCode = useCallback(async (email: string, code: string) => {
+    if (!supabase) throw new ApiError('NOT_CONFIGURED');
+    const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: 'email' });
+    if (error) throw new Error(error.message);
+  }, []);
+
+  const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);
+
+  const value = useMemo<AuthValue>(
+    () => ({ configured: isConfigured, loading, email: session?.user.email ?? null, isAdmin: admin, signInWithEmail, verifyCode, signOut }),
+    [loading, session, admin, signInWithEmail, verifyCode, signOut],
+  );
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useAuth(): AuthValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useAuth must be used inside <AuthProvider>');
+  return v;
+}

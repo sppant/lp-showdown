@@ -1,0 +1,155 @@
+export interface Song {
+  id: string;
+  slug: string;
+  title: string;
+  featuring: string | null;
+  album: string;
+  release_year: number;
+  artwork_url: string | null;
+  track_number: number;
+}
+
+export type MatchupStatus = 'scheduled' | 'open' | 'finalized' | 'bye';
+
+export interface MatchupView {
+  id: string;
+  round_number: number;
+  matchup_number: number;
+  round_size: number;
+  stage: string;
+  day_number: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  status: MatchupStatus;
+  voting_open: boolean;
+  voting_paused: boolean;
+  winner_song_id: string | null;
+  loser_song_id: string | null;
+  decided_by_tiebreak: boolean;
+  finalized_at: string | null;
+  song_a: Song;
+  song_b: Song;
+  total_votes: number;
+  my_vote: string | null;
+  /** Only present when the caller has voted or the matchup is finalized. */
+  results: { votes_a: number; votes_b: number } | null;
+}
+
+export interface TournamentInfo {
+  id: string;
+  name: string;
+  status: 'active' | 'paused' | 'completed';
+  started_at: string;
+  completed_at: string | null;
+  song_count: number;
+  total_matchups: number;
+  completed_matchups: number;
+  champion: Song | null;
+}
+
+export interface HomeData {
+  server_now: string;
+  tournament: TournamentInfo | null;
+  current: MatchupView | null;
+  previous: MatchupView | null;
+}
+
+export interface HallEntry {
+  id: string;
+  round_number: number;
+  matchup_number: number;
+  stage: string;
+  day_number: number;
+  starts_at: string;
+  ends_at: string;
+  finalized_at: string;
+  winner: Song;
+  loser: Song;
+  winner_votes: number;
+  loser_votes: number;
+  total_votes: number;
+  decided_by_tiebreak: boolean;
+}
+
+export interface HallData {
+  tournament: TournamentInfo | null;
+  entries: HallEntry[];
+}
+
+export interface Highlight {
+  matchup_id: string;
+  stage: string;
+  winner: Song;
+  loser: Song;
+  winner_votes: number;
+  loser_votes: number;
+  total: number;
+  margin: number;
+}
+
+export interface AlbumStat {
+  album: string;
+  release_year: number;
+  entered: number;
+  alive: number;
+  wins: number;
+}
+
+export interface StatsData {
+  tournament: TournamentInfo | null;
+  total_votes?: number;
+  completed_matchups?: number;
+  songs?: number;
+  songs_alive?: number;
+  stage?: string;
+  champion?: Song | null;
+  closest?: Highlight | null;
+  biggest_victory?: Highlight | null;
+  albums?: AlbumStat[];
+  best_album?: AlbumStat | null;
+}
+
+export interface AdminSong {
+  id: string;
+  slug: string;
+  title: string;
+  featuring: string | null;
+  album: string;
+  album_order: number;
+  release_year: number;
+  track_number: number;
+  is_bonus_track: boolean;
+  is_interlude: boolean;
+  is_active: boolean;
+  artwork_url: string | null;
+}
+
+export interface AdminOverview {
+  server_now: string;
+  tournament: TournamentInfo | null;
+  tournament_config: { seed: string; include_bonus: boolean; include_interludes: boolean } | null;
+  current: MatchupView | null;
+  live: { votes_a: number; votes_b: number } | null;
+  recent: MatchupView[];
+  scheduled_remaining: number;
+  songs_total: number;
+  songs_active: number;
+  songs: AdminSong[];
+  cron_scheduled: boolean;
+  last_tick_at: string | null;
+  last_tick_result: { finalized: number; opened: number } | null;
+}
+
+export interface SongImport {
+  slug: string;
+  title: string;
+  featuring?: string | null;
+  album: string;
+  album_order: number;
+  release_year: number;
+  track_number: number;
+  is_bonus_track?: boolean;
+  is_interlude?: boolean;
+  is_active?: boolean;
+  artwork_url?: string | null;
+}
