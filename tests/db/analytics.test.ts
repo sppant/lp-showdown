@@ -130,3 +130,29 @@ describe('admin_analytics', () => {
     expect(a.days).toBe(90); expect(a.series).toHaveLength(90);
   });
 });
+
+describe('get_matchup_countries', () => {
+  it('stays closed while voting is open, then shows countries with enough votes and pools the rest', async () => {
+    await t.songs(8); await t.init();
+    const m = await t.openMatchup();
+    const cast = async (country: string, song: string) => {
+      const u = await t.user();
+      await from({ 'cf-ipcountry': country, 'user-agent': UA_CHROME });
+      await t.as('authenticated', u, () => t.q(`select public.cast_vote($1,$2)`, [m.id, song]));
+    };
+    for (let i = 0; i < 4; i++) await cast('GR', m.song_a_id);   // GR: 4 for A …
+    await cast('GR', m.song_b_id);                                // … 1 for B  (5 total → shown)
+    for (let i = 0; i < 3; i++) await cast('BR', m.song_b_id);   // BR: 3 votes → pooled
+    await cast('XX', m.song_a_id);                                // unknown → pooled
+    const get = () => t.as('anon', null, () => t.one(`select public.get_matchup_countries($1) as r`, [m.id])).then((x) => x.r);
+    expect(await get()).toEqual({ available: false });
+
+    await t.tick(new Date(new Date(m.ends_at).getTime() + 60_000));
+    const r = await get();
+    expect(r.available).toBe(true);
+    expect(r.min_votes).toBe(5);
+    expect(r.countries).toEqual([{ country: 'GR', winner_votes: 4, loser_votes: 1 }]);
+    expect(r.other).toEqual({ winner_votes: 1, loser_votes: 3 });
+    expect(JSON.stringify(r)).not.toContain('BR');
+  });
+});

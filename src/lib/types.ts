@@ -181,3 +181,10 @@ export interface AnalyticsData {
   previews: { title: string; album: string; n: number }[];
   funnel: { visited: number; listened: number; signin_started: number; signed_in: number; voted: number };
 }
+
+export interface MatchupCountries {
+  available: boolean;
+  min_votes?: number;
+  countries?: { country: string; winner_votes: number; loser_votes: number }[];
+  other?: { winner_votes: number; loser_votes: number };
+}

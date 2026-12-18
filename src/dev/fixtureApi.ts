@@ -1,6 +1,6 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { AdminOverview, AnalyticsData, AudienceData, HallData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
 
 const song = (n: number, slug: string, title: string, album: string, year: number, featuring: string | null = null): Song =>
@@ -108,3 +108,10 @@ export const adminAnalytics = async (days: number): Promise<AnalyticsData> => {
     funnel: { visited: 6600, listened: 2400, signin_started: 1500, signed_in: 1180, voted: 1050 },
   };
 };
+
+export const getMatchupCountries = async (_id: string): Promise<MatchupCountries> => ({
+  available: true, min_votes: 5,
+  countries: [['US', 210, 120], ['DE', 90, 41], ['BR', 38, 77], ['GB', 60, 52], ['MX', 20, 45], ['GR', 33, 10]]
+    .map(([country, w, l]) => ({ country: country as string, winner_votes: w as number, loser_votes: l as number })),
+  other: { winner_votes: 14, loser_votes: 9 },
+});

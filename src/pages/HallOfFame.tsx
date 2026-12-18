@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDownUp, Search } from 'lucide-react';
 import { PageTitle, Section, ErrorState, EmptyState, ConfigNeeded, Champion } from '@/components/StateBlocks';
 import { Artwork } from '@/components/Artwork';
+import { CountryResults } from '@/components/CountryResults';
 import { useAuth } from '@/lib/auth';
 import { getHallOfFame } from '@/lib/api';
 import { useAsync } from '@/lib/useAsync';
@@ -34,6 +35,7 @@ function Entry({ e }: { e: HallEntry }) {
         <div className="mt-1.5 flex h-2 bg-white/10" aria-hidden><div className="bg-blood" style={{ width: `${s.hasVotes ? s.a : 0}%` }} /></div>
         <p className="label mt-2">{e.total_votes.toLocaleString('en-US')} votes{e.decided_by_tiebreak ? ' · tiebreak' : ''}</p>
       </div>
+      {e.total_votes > 0 && <CountryResults entry={e} />}
     </li>
   );
 }
