@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/lib/errors';
 import { home, matchup, songA, songB, tournament } from './fixtures';
 
-const api = vi.hoisted(() => ({ getHome: vi.fn(), castVote: vi.fn() }));
+const api = vi.hoisted(() => ({ getHome: vi.fn(), castVote: vi.fn(), getPulse: vi.fn(), getMatchupCountries: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
@@ -90,12 +90,14 @@ describe('Home — the daily matchup', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('falls back to email sign-in only if an anonymous session cannot be created', async () => {
+  it('never shows a sign-in: if the voting session cannot be created, the fan sees a plain error', async () => {
     api.getHome.mockResolvedValue(home());
     auth.value.ensureSession = vi.fn().mockRejectedValue(new ApiError('AUTH_REQUIRED'));
     render(<MemoryRouter><Home /></MemoryRouter>);
     await user().click((await screen.findAllByRole('button', { name: /^vote for breaking/i }))[0]);
-    expect(await screen.findByRole('dialog')).toHaveTextContent(/sign in/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable/i);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(/sign in/i)).toBeNull();
     expect(api.castVote).not.toHaveBeenCalled();
   });
 
@@ -160,7 +162,7 @@ describe('Home — the daily matchup', () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByText('★ Champion')).toBeInTheDocument();
     expect(within(screen.getByTestId('hero-status')).getByText(/champion crowned/i)).toBeInTheDocument();
-    expect(screen.getByText(/last result/i).parentElement).toHaveTextContent(/advanced over.*60% – 40%/);
+    expect(screen.getByTestId('side-reveal')).toHaveTextContent(/advanced over.*60% – 40%/);
   });
 
   it('stacks the two songs on mobile and side by side from md up, with a VS marker', async () => {

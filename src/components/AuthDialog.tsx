@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Mail, X } from 'lucide-react';
@@ -46,9 +45,9 @@ export function AuthDialog({ open, onClose, reason }: { open: boolean; onClose: 
             initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 8, opacity: 0 }}
             className="relative w-full max-w-md border border-white/15 bg-ink-900 p-7 shadow-2xl">
             <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 p-2 text-bone-dim hover:text-white"><X size={18} /></button>
-            <p className="label text-blood-bright">Optional sign-in</p>
+            <p className="label text-blood-bright">Organizer sign-in</p>
             <h2 id="auth-title" className="display mt-2 text-4xl">One email.<br />No password.</h2>
-            <p className="mt-3 text-sm text-bone-dim">{reason ?? 'You don’t need an account to vote. Sign in with your email only if you want an account tied to your address.'}</p>
+            <p className="mt-3 text-sm text-bone-dim">{reason ?? 'Organizer sign-in.'}</p>
 
             {step === 'email' ? (
               <form onSubmit={sendLink} className="mt-6 space-y-3">
@@ -75,7 +74,6 @@ export function AuthDialog({ open, onClose, reason }: { open: boolean; onClose: 
               </div>
             )}
             {error && <p role="alert" className="mt-4 text-sm text-blood-bright">{error}</p>}
-            <p className="mt-5 text-xs leading-relaxed text-bone-mute">By continuing you agree to the <Link to="/terms" onClick={onClose} className="underline hover:text-white">Terms</Link> and accept the <Link to="/privacy" onClick={onClose} className="underline hover:text-white">Privacy notice</Link>. We use your email only to sign you in and keep one vote per person.</p>
           </motion.div>
         </motion.div>
       )}

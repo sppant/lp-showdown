@@ -24,7 +24,7 @@ export default function Terms() {
           </ul>
 
           <h2>Your account</h2>
-          <p>You can vote without an email: an anonymous account is created in your browser the first time you vote. Votes are limited per matchup per connection, and clearing your browser data may make your account unreachable. If you sign in with an email, keep your inbox secure, because whoever can open the sign-in email can vote as you. You can delete your account at any time on the <Link to="/privacy">Privacy page</Link>.</p>
+          <p>You do not need to sign up: an anonymous account is created in your browser the first time you vote. Votes are limited per matchup per connection, and clearing your browser data may make your account unreachable. You can delete your account at any time on the <Link to="/privacy">Privacy page</Link>.</p>
 
           <h2>No warranty</h2>
           <p>The site is provided free and “as is”, without promises that it will always be available or error-free. To the extent the law allows, the operator is not liable for losses arising from using it. Nothing here limits rights you have by law that cannot be limited.</p>

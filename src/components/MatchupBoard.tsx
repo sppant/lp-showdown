@@ -8,11 +8,9 @@ import { SongPanel } from './SongPanel';
 
 interface Props {
   view: MatchupView;
-  signedIn: boolean;
   /** deadline passed on the device clock (the server may not have closed it yet) */
   expired: boolean;
   onVote: (songId: string) => Promise<void>;
-  onNeedAuth: () => void;
 }
 
 export function VsBadge() {
@@ -25,7 +23,7 @@ export function VsBadge() {
   );
 }
 
-export function MatchupBoard({ view, signedIn, expired, onVote, onNeedAuth }: Props) {
+export function MatchupBoard({ view, expired, onVote }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null); // one preview at a time
@@ -41,7 +39,6 @@ export function MatchupBoard({ view, signedIn, expired, onVote, onNeedAuth }: Pr
     : 'Voting closed';
 
   async function vote(songId: string) {
-    if (!signedIn) { onNeedAuth(); return; }
     setBusy(songId); setError(null); setPreviewing(null);
     try { await onVote(songId); }
     catch (e) { setError(describeError(e)); }

@@ -54,3 +54,17 @@ describe('legal pages', () => {
     expect(screen.queryByText(/no official cover art is used/i)).toBeNull();
   });
 });
+
+describe('no fan sign-in', () => {
+  it('the header offers no sign-in or sign-out, only an Admin link for organizers', async () => {
+    const { Header } = await import('@/components/Header');
+    auth.value = { ...base, email: null, isAdmin: false };
+    const { unmount } = render(<MemoryRouter><Header /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: /sign in|sign out/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /admin/i })).toBeNull();
+    unmount();
+    auth.value = { ...base, email: 'admin@example.com', isAdmin: true };
+    render(<MemoryRouter><Header /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: /admin/i })).toBeInTheDocument();
+  });
+});

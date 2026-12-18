@@ -8,7 +8,7 @@ import { matchup, songA, songB } from './fixtures';
 
 describe('song previews', () => {
   it('loads nothing from YouTube until Listen is pressed, then embeds at the chorus start', async () => {
-    render(<MatchupBoard view={matchup()} signedIn expired={false} onVote={async () => {}} onNeedAuth={() => {}} />);
+    render(<MatchupBoard view={matchup()} expired={false} onVote={async () => {}} />);
     expect(document.querySelector('iframe')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /listen to breaking the habit/i }));
     const frame = document.querySelector('iframe')!;
@@ -20,14 +20,14 @@ describe('song previews', () => {
   });
 
   it('shows no Listen button for a song without a video', () => {
-    render(<MatchupBoard view={matchup()} signedIn expired={false} onVote={async () => {}} onNeedAuth={() => {}} />);
+    render(<MatchupBoard view={matchup()} expired={false} onVote={async () => {}} />);
     expect(screen.queryByRole('button', { name: new RegExp(`listen to ${songB.title}`, 'i') })).toBeNull();
     expect(screen.getAllByTestId('song-preview')).toHaveLength(1);
   });
 
   it('plays one preview at a time and stops it when voting', async () => {
     const both = matchup({ song_b: { ...songB, youtube_id: 'bbbbbbbbbbb', preview_start: 30 } });
-    render(<MatchupBoard view={both} signedIn expired={false} onVote={async () => {}} onNeedAuth={() => {}} />);
+    render(<MatchupBoard view={both} expired={false} onVote={async () => {}} />);
     await userEvent.click(screen.getByRole('button', { name: /listen to breaking/i }));
     await userEvent.click(screen.getByRole('button', { name: /listen to waiting/i }));
     expect(document.querySelectorAll('iframe')).toHaveLength(1);

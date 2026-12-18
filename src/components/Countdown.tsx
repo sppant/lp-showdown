@@ -12,8 +12,8 @@ export function useServerNow(skewMs: number, tickMs = 250) {
 }
 
 /** Live HH:MM:SS to the backend-provided deadline. The deadline itself is computed in PostgreSQL. */
-export function Countdown({ endsAt, skewMs, onExpire, label = 'Voting closes in' }: {
-  endsAt: string; skewMs: number; onExpire?: () => void; label?: string;
+export function Countdown({ endsAt, skewMs, onExpire, label = 'Voting closes in', compact = false }: {
+  endsAt: string; skewMs: number; onExpire?: () => void; label?: string; compact?: boolean;
 }) {
   const now = useServerNow(skewMs);
   const remaining = Date.parse(endsAt) - now;
@@ -29,10 +29,10 @@ export function Countdown({ endsAt, skewMs, onExpire, label = 'Voting closes in'
     <div>
       <p className="label text-bone-dim">{label}</p>
       <div role="timer" aria-label={`${label} ${text}`} data-testid="countdown" data-text={text}
-        className="mt-2 flex items-baseline gap-1 font-mono text-5xl font-bold leading-none tracking-tight tabular-nums sm:text-7xl">
+        className={`flex items-baseline gap-1 font-mono font-bold leading-none tracking-tight tabular-nums ${compact ? 'mt-1 text-lg text-blood-bright sm:text-3xl' : 'mt-2 text-5xl sm:text-7xl'}`}>
         {parts.map((p, i) => (
           <span key={i} className="flex items-baseline gap-1">
-            <span className={remaining <= 0 ? 'text-bone-mute' : 'text-bone'}>{p}</span>
+            <span className={remaining <= 0 ? 'text-bone-mute' : compact ? '' : 'text-bone'}>{p}</span>
             {i < 2 && <span className="text-blood" aria-hidden>:</span>}
           </span>
         ))}

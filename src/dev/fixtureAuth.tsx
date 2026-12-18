@@ -17,7 +17,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <div className="label fixed bottom-2 left-2 z-[80] bg-blood px-2 py-1 text-white">Fixtures mode — not real data. Voting needs no sign-in. Optional sign-in: any email, any 6-digit code</div>
+      <div className="label fixed bottom-2 left-2 z-[80] bg-blood px-2 py-1 text-white">Fixtures mode — not real data. Voting needs no sign-in. Organizer login at /admin: any email, any 6-digit code</div>
     </Ctx.Provider>
   );
 }
