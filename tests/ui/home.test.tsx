@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,13 +28,13 @@ const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 describe('Home — loading and error states', () => {
   it('shows a loading skeleton first', async () => {
     api.getHome.mockReturnValue(new Promise(() => {}));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(screen.getByRole('status', { name: /loading matchup/i })).toBeInTheDocument();
   });
 
   it('shows an error with a working retry', async () => {
     api.getHome.mockRejectedValueOnce(new ApiError('NETWORK')).mockResolvedValueOnce(home());
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent(/cannot reach the server/i);
     await user().click(screen.getByRole('button', { name: /try again/i }));
     expect(await screen.findByText('Breaking the Habit')).toBeInTheDocument();
@@ -42,13 +43,13 @@ describe('Home — loading and error states', () => {
   it('explains when the backend is not configured', async () => {
     auth.value = { ...auth.value, configured: false };
     api.getHome.mockRejectedValue(new ApiError('NOT_CONFIGURED'));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByText(/backend not connected/i)).toBeInTheDocument();
   });
 
   it('shows a friendly state before the tournament exists', async () => {
     api.getHome.mockResolvedValue({ server_now: '2026-12-18T17:00:00Z', tournament: null, current: null, previous: null });
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByText(/hasn’t started/i)).toBeInTheDocument();
   });
 });
@@ -56,7 +57,7 @@ describe('Home — loading and error states', () => {
 describe('Home — the daily matchup', () => {
   it('renders both songs, hero status, deadline and total votes (no distribution before voting)', async () => {
     api.getHome.mockResolvedValue(home());
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: /which song deserves to survive/i })).toBeInTheDocument();
     for (const s of [songA, songB]) {
       expect(screen.getByRole('heading', { name: s.title })).toBeInTheDocument();
@@ -74,14 +75,14 @@ describe('Home — the daily matchup', () => {
 
   it('counts down to the server deadline (17:00Z → 05:00Z next day = 12 h)', async () => {
     api.getHome.mockResolvedValue(home());
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     await screen.findByTestId('voting-info');
     expect(screen.getByTestId('countdown')).toHaveAttribute('data-text', '12:00:00');
   });
 
   it('asks signed-out visitors to sign in instead of voting', async () => {
     api.getHome.mockResolvedValue(home());
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     await user().click((await screen.findAllByRole('button', { name: /^vote for breaking/i }))[0]);
     expect(await screen.findByRole('dialog')).toHaveTextContent(/sign in to vote/i);
     expect(api.castVote).not.toHaveBeenCalled();
@@ -91,7 +92,7 @@ describe('Home — the daily matchup', () => {
     signedIn();
     api.getHome.mockResolvedValue(home());
     api.castVote.mockResolvedValue(matchup({ my_vote: 'a', total_votes: 41, results: { votes_a: 31, votes_b: 10 } }));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     await user().click((await screen.findAllByRole('button', { name: /^vote for breaking/i }))[0]);
     expect(api.castVote).toHaveBeenCalledWith('m1', 'a');
     expect(await screen.findByText(/your vote has been counted/i)).toBeInTheDocument();
@@ -106,7 +107,7 @@ describe('Home — the daily matchup', () => {
   it('shows results on load for a user who already voted, and handles a 0-vote edge gracefully', async () => {
     signedIn();
     api.getHome.mockResolvedValue(home({ current: matchup({ my_vote: 'b', total_votes: 0, results: { votes_a: 0, votes_b: 0 } }) }));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByText(/your vote has been counted/i)).toBeInTheDocument();
     expect(screen.getAllByTestId('percent').map((n) => n.textContent)).toEqual(['—', '—']);
   });
@@ -115,7 +116,7 @@ describe('Home — the daily matchup', () => {
     signedIn();
     api.getHome.mockResolvedValue(home());
     api.castVote.mockRejectedValue(new ApiError('ALREADY_VOTED'));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     await user().click((await screen.findAllByRole('button', { name: /^vote for breaking/i }))[0]);
     expect(await screen.findByRole('alert')).toHaveTextContent(/already voted/i);
     expect(screen.getAllByRole('button', { name: /^vote for/i })).toHaveLength(2);
@@ -124,7 +125,7 @@ describe('Home — the daily matchup', () => {
   it('disables voting once the deadline has passed on the clock, even before the server closes it', async () => {
     api.getHome.mockResolvedValue(home({ server_now: '2026-12-19T05:00:05Z', current: matchup({ ends_at: '2026-12-19T05:00:00Z' }) }));
     vi.setSystemTime(new Date('2026-12-19T05:00:05Z'));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     await waitFor(() => expect(screen.getAllByText(/voting closed/i).length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: /^vote for/i })).toBeNull();
     expect(screen.getByTestId('countdown')).toHaveAttribute('data-text', '00:00:00');
@@ -132,11 +133,11 @@ describe('Home — the daily matchup', () => {
 
   it('shows paused and not-yet-open states', async () => {
     api.getHome.mockResolvedValue(home({ current: matchup({ voting_open: false, voting_paused: true }) }));
-    const { unmount } = render(<Home />);
+    const { unmount } = render(<MemoryRouter><Home /></MemoryRouter>);
     expect((await screen.findAllByText(/voting paused/i)).length).toBeGreaterThan(0);
     unmount();
     api.getHome.mockResolvedValue(home({ current: matchup({ status: 'scheduled', voting_open: false, starts_at: null, ends_at: null }) }));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect((await screen.findAllByText(/opens soon/i)).length).toBeGreaterThan(0);
   });
 
@@ -145,7 +146,7 @@ describe('Home — the daily matchup', () => {
       tournament: { ...tournament, status: 'completed', champion: songA, completed_matchups: 83 }, current: null,
       previous: matchup({ status: 'finalized', voting_open: false, winner_song_id: 'a', loser_song_id: 'b', results: { votes_a: 6, votes_b: 4 }, total_votes: 10 }),
     }));
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByText('★ Champion')).toBeInTheDocument();
     expect(within(screen.getByTestId('hero-status')).getByText(/champion crowned/i)).toBeInTheDocument();
     expect(screen.getByText(/last result/i).parentElement).toHaveTextContent(/advanced over.*60% – 40%/);
@@ -153,7 +154,7 @@ describe('Home — the daily matchup', () => {
 
   it('stacks the two songs on mobile and side by side from md up, with a VS marker', async () => {
     api.getHome.mockResolvedValue(home());
-    render(<Home />);
+    render(<MemoryRouter><Home /></MemoryRouter>);
     const grid = await screen.findByTestId('matchup-grid');
     expect(grid.className).toMatch(/\bgrid-cols-1\b/);
     expect(grid.className).toMatch(/\bmd:grid-cols-2\b/);

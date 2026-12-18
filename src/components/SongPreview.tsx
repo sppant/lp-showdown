@@ -20,6 +20,7 @@ export function SongPreview({ song, playing, onToggle }: { song: Song; playing: 
         <a href={`https://www.youtube.com/watch?v=${song.youtube_id}`} target="_blank" rel="noopener noreferrer"
           className="label inline-flex items-center gap-1.5 hover:text-bone">YouTube<ExternalLink size={12} /></a>
       </div>
+      {!playing && <p className="mt-2 text-[11px] leading-snug text-bone-mute">Pressing Listen loads YouTube’s player (Google).</p>}
       {playing && (
         <div className="mt-4 aspect-video w-full overflow-hidden border border-white/10 bg-black">
           <iframe title={`Preview: ${song.title}`} src={previewUrl(song)} className="h-full w-full"

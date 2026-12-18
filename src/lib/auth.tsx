@@ -1,4 +1,4 @@
-import { trackSignInStarted, trackSignedInIfStarted } from './analytics';
+import { landedFromSignInLink, trackSignInStarted, trackSignedIn } from './analytics';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isConfigured } from './supabase';
@@ -31,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session);
       setLoading(false);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((evt, s) => { setSession(s); if (evt === 'SIGNED_IN') trackSignedInIfStarted(); });
+    const { data: sub } = supabase.auth.onAuthStateChange((evt, s) => { setSession(s); if (evt === 'SIGNED_IN' && landedFromSignInLink) trackSignedIn(); });
     return () => { active = false; sub.subscription.unsubscribe(); };
   }, []);
 
@@ -56,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) throw new ApiError('NOT_CONFIGURED');
     const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: 'email' });
     if (error) throw new Error(error.message);
+    trackSignedIn();
   }, []);
 
   const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);

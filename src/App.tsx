@@ -6,6 +6,8 @@ import HallOfFame from '@/pages/HallOfFame';
 import Statistics from '@/pages/Statistics';
 import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
+import Privacy from '@/pages/Privacy';
+import Terms from '@/pages/Terms';
 import { ScrollToTop } from '@/components/ScrollToTop';
 import { PageTracker } from '@/components/PageTracker';
 
@@ -21,6 +23,8 @@ export default function App() {
           <Route path="/hall-of-fame" element={<HallOfFame />} />
           <Route path="/statistics" element={<Statistics />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

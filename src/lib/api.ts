@@ -16,6 +16,7 @@ export const getHallOfFame = () => rpc<HallData>('get_hall_of_fame');
 export const getStats = () => rpc<StatsData>('get_stats');
 export const getMatchupCountries = (matchupId: string) => rpc<MatchupCountries>('get_matchup_countries', { p_matchup_id: matchupId });
 export const getPulse = (days = 14) => rpc<PulseData>('get_pulse', { p_days: days });
+export const deleteMyAccount = () => rpc<void>('delete_my_account');
 export const getAudience = () => rpc<AudienceData>('get_audience');
 export const adminAnalytics = (days: number) => rpc<AnalyticsData>('admin_analytics', { p_days: days });
 export const castVote = (matchupId: string, songId: string) =>

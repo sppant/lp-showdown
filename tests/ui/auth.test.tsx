@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,7 +20,7 @@ beforeEach(() => {
 describe('passwordless authentication flow', () => {
   it('sends a magic link, then accepts the emailed code', async () => {
     const user = userEvent.setup();
-    render(<AuthDialog open onClose={() => {}} />);
+    render(<MemoryRouter><AuthDialog open onClose={() => {}} /></MemoryRouter>);
     await user.type(screen.getByLabelText(/email address/i), 'fan@example.com');
     await user.click(screen.getByRole('button', { name: /email me a sign-in link/i }));
     expect(auth.value.signInWithEmail).toHaveBeenCalledWith('fan@example.com');
@@ -33,7 +34,7 @@ describe('passwordless authentication flow', () => {
   it('shows an error when the link cannot be sent and stays on the email step', async () => {
     auth.value.signInWithEmail = vi.fn().mockRejectedValue(new Error('Email rate limit exceeded'));
     const user = userEvent.setup();
-    render(<AuthDialog open onClose={() => {}} />);
+    render(<MemoryRouter><AuthDialog open onClose={() => {}} /></MemoryRouter>);
     await user.type(screen.getByLabelText(/email address/i), 'fan@example.com');
     await user.click(screen.getByRole('button', { name: /email me/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/rate limit/i);
@@ -43,7 +44,7 @@ describe('passwordless authentication flow', () => {
   it('shows an error for a wrong code', async () => {
     auth.value.verifyCode = vi.fn().mockRejectedValue(new Error('Token has expired or is invalid'));
     const user = userEvent.setup();
-    render(<AuthDialog open onClose={() => {}} />);
+    render(<MemoryRouter><AuthDialog open onClose={() => {}} /></MemoryRouter>);
     await user.type(screen.getByLabelText(/email address/i), 'fan@example.com');
     await user.click(screen.getByRole('button', { name: /email me/i }));
     await user.type(await screen.findByLabelText(/sign-in code/i), '000000');
@@ -54,16 +55,16 @@ describe('passwordless authentication flow', () => {
   it('closes on Escape and when sign-in completes', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
-    const { rerender } = render(<AuthDialog open onClose={onClose} />);
+    const { rerender } = render(<MemoryRouter><AuthDialog open onClose={onClose} /></MemoryRouter>);
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
     auth.value.email = 'fan@example.com';
-    rerender(<AuthDialog open onClose={onClose} />);
+    rerender(<MemoryRouter><AuthDialog open onClose={onClose} /></MemoryRouter>);
     await waitFor(() => expect(onClose.mock.calls.length).toBeGreaterThan(1));
   });
 
   it('renders nothing when closed', () => {
-    render(<AuthDialog open={false} onClose={() => {}} />);
+    render(<MemoryRouter><AuthDialog open={false} onClose={() => {}} /></MemoryRouter>);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

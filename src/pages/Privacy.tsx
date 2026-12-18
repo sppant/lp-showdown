@@ -1,0 +1,79 @@
+import { useState } from 'react';
+import { PageTitle, Section } from '@/components/StateBlocks';
+import { ContactLine, Prose } from '@/components/Legal';
+import { useAuth } from '@/lib/auth';
+import { deleteMyAccount } from '@/lib/api';
+import { describeError } from '@/lib/errors';
+import { LEGAL_UPDATED } from '@/lib/legal';
+
+function DeleteAccount() {
+  const auth = useAuth();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!auth.configured || !auth.email) return <p>Sign in on the home page to delete your account from here, or contact us (see “Contact”).</p>;
+  async function go() {
+    setBusy(true); setMsg(null);
+    try { await deleteMyAccount(); await auth.signOut(); setMsg('Your account and your votes have been deleted.'); }
+    catch (e) { setMsg(describeError(e)); }
+    finally { setBusy(false); setConfirm(false); }
+  }
+  return (
+    <div className="border border-white/15 p-5" data-testid="delete-account">
+      <p>Signed in as <strong>{auth.email}</strong>. Deleting removes your email address and every vote you cast. This cannot be undone.</p>
+      {auth.isAdmin ? <p className="mt-3 text-bone-mute">Administrator accounts cannot be deleted from here.</p> : confirm ? (
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button type="button" disabled={busy} onClick={go} className="btn-red">{busy ? 'Deleting…' : 'Yes, delete everything'}</button>
+          <button type="button" onClick={() => setConfirm(false)} className="btn-ghost">Cancel</button>
+        </div>
+      ) : <button type="button" onClick={() => setConfirm(true)} className="btn-ghost mt-4">Delete my account</button>}
+      {msg && <p role="status" className="mt-3 text-white">{msg}</p>}
+    </div>
+  );
+}
+
+export default function Privacy() {
+  return (
+    <>
+      <PageTitle eyebrow={`Last updated ${LEGAL_UPDATED}`} title="Privacy">Plain-language summary: we collect as little as possible, we never sell anything, and you can delete your account yourself.</PageTitle>
+      <Section className="pb-10">
+        <Prose>
+          <h2>Who we are</h2>
+          <p>LP Showdown is an unofficial fan project run by an individual (GitHub: <strong>sppant</strong>). It is not run by, or affiliated with, Linkin Park or any record label. The operator is the controller of the personal data described here.</p>
+
+          <h2>What we collect, and why</h2>
+          <ul>
+            <li><strong>Your email address</strong>, only if you sign in. Purpose: to give each person one vote and to send you the sign-in email. Basis: performing the service you asked for.</li>
+            <li><strong>Your votes</strong>: which song you picked in which matchup, and when. We also store the <strong>country</strong> your connection appears to come from at that moment (looked up from your IP address by our network provider; the IP address itself is not stored). Purpose: running the tournament, preventing duplicate votes, and showing country totals. Basis: performing the service and our legitimate interest in a fair tournament.</li>
+            <li><strong>Anonymous visit statistics</strong>: the page you viewed, your country, device type (phone, tablet or desktop), browser family, the website you came from, whether you pressed Listen on a song, and a random-looking code made from your IP address and browser details with a secret key that <strong>changes every day</strong>. The code lets us count fans without following anyone across days. We do not store your IP address, user agent or any cookie for this. Basis: our legitimate interest in understanding and improving the site. We honour your browser’s Do Not Track and Global Privacy Control signals by not recording any of it. Statistics are deleted after 12 months.</li>
+          </ul>
+          <p>We do not use advertising, profiling or tracking cookies, and we do not sell or share your data for marketing.</p>
+
+          <h2>Cookies and storage on your device</h2>
+          <p>We set <strong>no cookies</strong>. If you sign in, your browser keeps a sign-in token in its local storage so you stay signed in; this is strictly necessary for the sign-in you asked for and is removed when you sign out. Because nothing optional is stored on your device, there is no cookie banner to accept.</p>
+
+          <h2>Third parties that handle data</h2>
+          <ul>
+            <li><strong>Supabase</strong> hosts the database and sign-in (servers in Ireland, EU).</li>
+            <li><strong>Our email server</strong> delivers the sign-in emails to you.</li>
+            <li><strong>GitHub Pages</strong> serves this website and, like any host, sees your IP address when your browser requests it.</li>
+            <li><strong>YouTube / Google.</strong> Song pictures are loaded from YouTube’s image servers (<code>i.ytimg.com</code>), so Google can see your IP address when a page with those pictures opens. When you press <strong>Listen</strong>, YouTube’s player (youtube-nocookie.com) loads and Google may set cookies or collect data under its own <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">privacy policy</a>. The player only loads after you press Listen, which is your choice to load it.</li>
+          </ul>
+          <p>Some of these providers may process data outside the EU/UK under their standard contractual safeguards.</p>
+
+          <h2>Your rights</h2>
+          <p>Depending on where you live (for example under the GDPR/UK GDPR or the CCPA), you can ask to see, correct or delete your data, object to our statistics, or complain to your data protection authority. You can <strong>delete your account and votes yourself right here</strong>:</p>
+          <DeleteAccount />
+          <p>Finished matchups keep their anonymous totals (they identify nobody). For any other request, see “Contact”. Votes are kept while your account exists.</p>
+
+          <h2>Children</h2>
+          <p>LP Showdown is not directed at children under 16. Please do not sign in if you are younger than that.</p>
+
+          <h2>Contact</h2>
+          <p><ContactLine /></p>
+          <p>We may update this page; the date at the top shows the latest version.</p>
+        </Prose>
+      </Section>
+    </>
+  );
+}

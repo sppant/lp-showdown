@@ -135,3 +135,12 @@ npm run typecheck
 * A live Supabase project: `pg_cron` actually firing, PostgREST exposure of the RPCs, magic-link email delivery and the redirect.
 * The GitHub Actions workflow run itself.
 * Behavior under heavy concurrent voting on real Postgres (the logic is lock-based, but only single-connection tests were run).
+
+## Privacy and legal
+
+- **No cookies and nothing optional stored on the visitor's device**, so there is no cookie banner. The sign-in token Supabase keeps in local storage is strictly necessary. Analytics keep nothing on the device.
+- **Analytics** (`supabase/migrations/0006_analytics.sql`): country comes from the edge's `cf-ipcountry` header; the visitor code is a salted hash that rotates daily; no IP address or user agent is stored; Do Not Track and Global Privacy Control are honoured; events are deleted after 12 months (`0009_privacy.sql`).
+- **Erasure:** signed-in users can delete their account and votes on the Privacy page (`delete_my_account()`).
+- **Pages:** `/privacy` and `/terms`. The contact line always links to the repository's issues page; set the optional `VITE_CONTACT_EMAIL` repository variable to also show an email address.
+- **Third parties:** Supabase (data), GitHub Pages (hosting), YouTube (thumbnails and the click-to-load player).
+- This is practical hardening, not legal advice. Have a lawyer review the Privacy and Terms text before promoting the site widely.

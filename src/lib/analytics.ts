@@ -21,8 +21,9 @@ export function track(kind: Kind, o: { path?: string; referrer?: string; song?: 
     .then(undefined, () => { /* analytics must never affect the app */ });
 }
 
-const SESSION_FLAG = 'lps_visit';
-const SIGNIN_FLAG = 'lps_signin';
+// Nothing is written to the visitor's device: "already counted this visit" lives in memory only.
+let visited = false;
+let signedInCounted = false;
 
 export function externalReferrerHost(referrer: string, ownHost: string): string | undefined {
   try {
@@ -33,23 +34,20 @@ export function externalReferrerHost(referrer: string, ownHost: string): string 
 
 export function trackPageview(path: string): void {
   if (!allowed()) return;
-  try {
-    if (!sessionStorage.getItem(SESSION_FLAG)) {
-      sessionStorage.setItem(SESSION_FLAG, '1');
-      track('visit', { path, referrer: externalReferrerHost(document.referrer, location.host) });
-    }
-  } catch { /* storage blocked: still count the pageview */ }
+  if (!visited) {
+    visited = true;
+    track('visit', { path, referrer: externalReferrerHost(document.referrer, location.host) });
+  }
   track('pageview', { path });
 }
 
-export function trackSignInStarted(): void {
-  try { sessionStorage.setItem(SIGNIN_FLAG, '1'); } catch { /* ignore */ }
-  track('signin_started');
-}
+export const trackSignInStarted = (): void => track('signin_started');
 
-/** Counts a completed sign-in only when this session started one (not every restored session). */
-export function trackSignedInIfStarted(): void {
-  try {
-    if (sessionStorage.getItem(SIGNIN_FLAG)) { sessionStorage.removeItem(SIGNIN_FLAG); track('signed_in'); }
-  } catch { /* ignore */ }
+/** True when this page load came from clicking the emailed sign-in link (read before the auth client clears the URL). */
+export const landedFromSignInLink = typeof location !== 'undefined' && /[#&?]access_token=|[?&]code=/.test(location.hash + location.search);
+
+export function trackSignedIn(): void {
+  if (signedInCounted) return;
+  signedInCounted = true;
+  track('signed_in');
 }

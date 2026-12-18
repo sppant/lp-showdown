@@ -173,3 +173,30 @@ describe('get_pulse (public)', () => {
     expect((await t.as('anon', null, () => t.one(`select public.get_pulse(9999) as p`))).p.days).toBe(30);
   });
 });
+
+describe('privacy', () => {
+  it('lets a user erase their own account and votes, and nobody else\'s', async () => {
+    await t.songs(8); await t.init();
+    const [a, b] = [await t.user(), await t.user()];
+    const m = await t.openMatchup();
+    for (const u of [a, b]) await t.as('authenticated', u, () => t.q(`select public.cast_vote($1,$2)`, [m.id, m.song_a_id]));
+    await t.as('authenticated', a, () => t.q(`select public.delete_my_account()`));
+    expect((await t.q(`select id from auth.users`)).map((r) => r.id)).toEqual([b]);
+    expect((await t.one(`select count(*)::int n from public.votes`)).n).toBe(1);
+    expect((await t.one(`select votes_a from public.matchup_tallies where matchup_id = $1`, [m.id])).votes_a).toBe(2); // anonymous tally untouched
+  });
+  it('rejects anonymous and admin self-deletion', async () => {
+    const admin = await t.makeAdmin();
+    expect(await t.err(() => t.as('anon', null, () => t.q(`select public.delete_my_account()`)))).toMatch(/permission denied/i);
+    expect(await t.err(() => t.as('authenticated', admin, () => t.q(`select public.delete_my_account()`)))).toMatch(/ADMIN_CANNOT_SELF_DELETE/);
+  });
+  it('prunes analytics older than 12 months and nothing else', async () => {
+    await from({ 'cf-ipcountry': 'GR', 'user-agent': UA_CHROME });
+    await track('pageview'); await track('pageview');
+    await t.q(`update public.analytics_events set at = now() - interval '13 months' where id = (select min(id) from public.analytics_events)`);
+    expect((await t.one(`select public._prune_analytics() as n`)).n).toBe(1);
+    expect((await t.one(`select count(*)::int n from public.analytics_events`)).n).toBe(1);
+    const u = await t.user();
+    expect(await t.err(() => t.as('authenticated', u, () => t.q(`select public._prune_analytics()`)))).toMatch(/permission denied/i);
+  });
+});

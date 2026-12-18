@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Mail, X } from 'lucide-react';
@@ -71,6 +72,7 @@ export function AuthDialog({ open, onClose, reason }: { open: boolean; onClose: 
               </div>
             )}
             {error && <p role="alert" className="mt-4 text-sm text-blood-bright">{error}</p>}
+            <p className="mt-5 text-xs leading-relaxed text-bone-mute">By signing in you agree to the <Link to="/terms" onClick={onClose} className="underline hover:text-white">Terms</Link> and accept the <Link to="/privacy" onClick={onClose} className="underline hover:text-white">Privacy notice</Link>. We use your email only to sign you in and keep one vote per person.</p>
           </motion.div>
         </motion.div>
       )}

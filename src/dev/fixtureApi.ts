@@ -120,3 +120,5 @@ export const getPulse = async (days = 14): Promise<PulseData> => {
   const a = await adminAnalytics(days);
   return { days, online_now: a.online_now, countries_count: 38, series: a.series, hours: a.hours, previews: a.previews };
 };
+
+export const deleteMyAccount = async () => {};
