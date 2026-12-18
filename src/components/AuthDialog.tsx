@@ -62,6 +62,9 @@ export function AuthDialog({ open, onClose, reason }: { open: boolean; onClose: 
                 <p role="status" className="border-l-2 border-blood pl-3 text-sm">
                   Check <strong className="text-white">{email}</strong>. Open the link on this device, or type the 6-digit code from the email below.
                 </p>
+                <p className="text-xs leading-relaxed text-bone-mute" data-testid="spam-hint">
+                  Nothing after a minute or two? Check your spam or promotions folder; the email comes from “LP Showdown”. Still nothing? Go back and try again, or use a different address.
+                </p>
                 <form onSubmit={submitCode} className="space-y-3">
                   <label htmlFor="auth-code" className="label">Sign-in code</label>
                   <input id="auth-code" autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8}

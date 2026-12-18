@@ -25,6 +25,7 @@ describe('passwordless authentication flow', () => {
     await user.click(screen.getByRole('button', { name: /email me a sign-in link/i }));
     expect(auth.value.signInWithEmail).toHaveBeenCalledWith('fan@example.com');
     expect(await screen.findByRole('status')).toHaveTextContent('fan@example.com');
+    expect(screen.getByTestId('spam-hint')).toHaveTextContent(/spam or promotions folder/i);
 
     await user.type(screen.getByLabelText(/sign-in code/i), '123456');
     await user.click(screen.getByRole('button', { name: /verify code/i }));
