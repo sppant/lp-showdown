@@ -9,7 +9,13 @@ export interface AuthValue {
   configured: boolean;
   loading: boolean;
   email: string | null;
+  /** Id of the current session's user, anonymous or not. */
+  userId: string | null;
+  /** True for the invisible account created when someone votes without signing in. */
+  isAnonymous: boolean;
   isAdmin: boolean;
+  /** Makes sure there is a session to vote with, creating an anonymous one if needed (no email, no form). */
+  ensureSession: () => Promise<void>;
   /** Sends a magic link (and a 6-digit code, if the email template includes {{ .Token }}). */
   signInWithEmail: (email: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<void>;
@@ -37,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    if (!session) { setAdmin(false); return; }
+    if (!session || session.user.is_anonymous) { setAdmin(false); return; }
     fetchIsAdmin().then((v) => active && setAdmin(v));
     return () => { active = false; };
   }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,11 +65,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     trackSignedIn();
   }, []);
 
+  const ensureSession = useCallback(async () => {
+    if (!supabase) throw new ApiError('NOT_CONFIGURED');
+    const { data } = await supabase.auth.getSession();
+    if (data.session) return;
+    const { error } = await supabase.auth.signInAnonymously();
+    if (error) throw new ApiError('AUTH_REQUIRED'); // anonymous sign-ins unavailable: the UI falls back to email sign-in
+  }, []);
+
   const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ configured: isConfigured, loading, email: session?.user.email ?? null, isAdmin: admin, signInWithEmail, verifyCode, signOut }),
-    [loading, session, admin, signInWithEmail, verifyCode, signOut],
+    () => ({
+      configured: isConfigured, loading, email: session?.user.email ?? null, userId: session?.user.id ?? null,
+      isAnonymous: !!session?.user.is_anonymous, isAdmin: admin, ensureSession, signInWithEmail, verifyCode, signOut,
+    }),
+    [loading, session, admin, ensureSession, signInWithEmail, verifyCode, signOut],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

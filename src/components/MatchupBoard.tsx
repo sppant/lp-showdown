@@ -73,7 +73,7 @@ export function MatchupBoard({ view, signedIn, expired, onVote, onNeedAuth }: Pr
       <div aria-live="polite" className="min-h-6">
         {error && <p role="alert" className="mt-4 border-l-2 border-blood pl-3 text-sm text-blood-bright">{error}</p>}
         {canVote && !error && (
-          <p className="label mt-4 text-center">{signedIn ? 'Votes are final — you can’t change your pick.' : 'Sign in with your email to vote. Browsing is open to everyone.'}</p>
+          <p className="label mt-4 text-center">Votes are final — you can’t change your pick.</p>
         )}
       </div>
     </section>

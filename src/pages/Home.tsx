@@ -32,7 +32,7 @@ function statusOf(data: HomeData, cur: MatchupView | null, expired: boolean): { 
 
 export default function Home() {
   const auth = useAuth();
-  const { data, error, loading, skewMs, reload, applyCurrent } = useHome(auth.email);
+  const { data, error, loading, skewMs, reload, applyCurrent } = useHome(auth.userId);
   const [authOpen, setAuthOpen] = useState(false);
   const closeAuth = useCallback(() => setAuthOpen(false), []);
   const now = useServerNow(skewMs, 1000);
@@ -45,6 +45,8 @@ export default function Home() {
 
   async function vote(songId: string) {
     if (!cur) return;
+    try { await auth.ensureSession(); }
+    catch (e) { setAuthOpen(true); throw e; }   // anonymous voting unavailable: fall back to email sign-in
     applyCurrent(await castVote(cur.id, songId));
   }
 
@@ -72,7 +74,7 @@ export default function Home() {
           : !t ? <EmptyState title="The tournament hasn’t started">Check back soon. The first matchup will appear here.</EmptyState>
           : champion ? <Champion song={champion} />
           : !cur ? <EmptyState title="Next matchup loading">The next battle opens at midnight ET.</EmptyState>
-          : <MatchupBoard key={cur.id} view={cur} signedIn={!!auth.email} expired={expired} onVote={vote} onNeedAuth={() => setAuthOpen(true)} />}
+          : <MatchupBoard key={cur.id} view={cur} signedIn expired={expired} onVote={vote} onNeedAuth={() => setAuthOpen(true)} />}
       </Section>
 
       {data && t && cur && !champion && status && (

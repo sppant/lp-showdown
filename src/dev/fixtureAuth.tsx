@@ -6,16 +6,18 @@ const Ctx = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null);
+  const [anon, setAnon] = useState(false);
   const value = useMemo<AuthValue>(() => ({
-    configured: true, loading: false, email, isAdmin: !!email,
+    configured: true, loading: false, email, userId: email ?? (anon ? 'anon-dev' : null), isAnonymous: anon && !email, isAdmin: !!email,
+    ensureSession: async () => { if (!email) setAnon(true); },
     signInWithEmail: async () => undefined,
     verifyCode: async (e) => { setEmail(e || 'dev@example.com'); },
-    signOut: async () => setEmail(null),
-  }), [email]);
+    signOut: async () => { setEmail(null); setAnon(false); },
+  }), [email, anon]);
   return (
     <Ctx.Provider value={value}>
       {children}
-      <div className="label fixed bottom-2 left-2 z-[80] bg-blood px-2 py-1 text-white">Fixtures mode — not real data. Sign in: any email, any 6-digit code</div>
+      <div className="label fixed bottom-2 left-2 z-[80] bg-blood px-2 py-1 text-white">Fixtures mode — not real data. Voting needs no sign-in. Optional sign-in: any email, any 6-digit code</div>
     </Ctx.Provider>
   );
 }

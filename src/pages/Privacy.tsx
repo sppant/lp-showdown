@@ -11,7 +11,7 @@ function DeleteAccount() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  if (!auth.configured || !auth.email) return <p>Sign in on the home page to delete your account from here, or contact us (see “Contact”).</p>;
+  if (!auth.configured || !(auth.userId || auth.email)) return <p>You have no account here yet. One is created the first time you vote, and you can delete it from this page afterwards. Clearing your browser’s site data also disconnects you from it.</p>;
   async function go() {
     setBusy(true); setMsg(null);
     try { await deleteMyAccount(); await auth.signOut(); setMsg('Your account and your votes have been deleted.'); }
@@ -20,7 +20,7 @@ function DeleteAccount() {
   }
   return (
     <div className="border border-white/15 p-5" data-testid="delete-account">
-      <p>Signed in as <strong>{auth.email}</strong>. Deleting removes your email address and every vote you cast. This cannot be undone.</p>
+      <p>{auth.email ? <>Signed in as <strong>{auth.email}</strong>. Deleting removes your email address and every vote you cast.</> : <>You are voting without an email. Deleting removes your anonymous voting account and every vote you cast.</>} This cannot be undone.</p>
       {auth.isAdmin ? <p className="mt-3 text-bone-mute">Administrator accounts cannot be deleted from here.</p> : confirm ? (
         <div className="mt-4 flex flex-wrap gap-3">
           <button type="button" disabled={busy} onClick={go} className="btn-red">{busy ? 'Deleting…' : 'Yes, delete everything'}</button>
@@ -43,14 +43,16 @@ export default function Privacy() {
 
           <h2>What we collect, and why</h2>
           <ul>
-            <li><strong>Your email address</strong>, only if you sign in. Purpose: to give each person one vote and to send you the sign-in email. Basis: performing the service you asked for.</li>
+            <li><strong>An anonymous voting account</strong>: the first time you vote, a random identifier is created for you, with no name or email. It lets the tournament count one vote per matchup for your browser. Basis: performing the service you asked for.</li>
+            <li><strong>Your email address</strong>, only if you choose to sign in with it. Purpose: to tie your votes to an address you control and to send you the sign-in email. Basis: your request.</li>
+            <li><strong>A scrambled network code</strong> when you vote: your IP address, mixed with the matchup and a secret key, is turned into a one-way code used only to limit how many votes one connection can cast in a matchup. The IP address itself is not stored, and the codes are deleted two days after the matchup ends. Basis: our legitimate interest in a fair tournament.</li>
             <li><strong>Your votes</strong>: which song you picked in which matchup, and when. We also store the <strong>country</strong> your connection appears to come from at that moment (looked up from your IP address by our network provider; the IP address itself is not stored). Purpose: running the tournament, preventing duplicate votes, and showing country totals. Basis: performing the service and our legitimate interest in a fair tournament.</li>
             <li><strong>Anonymous visit statistics</strong>: the page you viewed, your country, device type (phone, tablet or desktop), browser family, the website you came from, whether you pressed Listen on a song, and a random-looking code made from your IP address and browser details with a secret key that <strong>changes every day</strong>. The code lets us count fans without following anyone across days. We do not store your IP address, user agent or any cookie for this. Basis: our legitimate interest in understanding and improving the site. We honour your browser’s Do Not Track and Global Privacy Control signals by not recording any of it. Statistics are deleted after 12 months.</li>
           </ul>
           <p>We do not use advertising, profiling or tracking cookies, and we do not sell or share your data for marketing.</p>
 
           <h2>Cookies and storage on your device</h2>
-          <p>We set <strong>no cookies</strong>. If you sign in, your browser keeps a sign-in token in its local storage so you stay signed in; this is strictly necessary for the sign-in you asked for and is removed when you sign out. Because nothing optional is stored on your device, there is no cookie banner to accept.</p>
+          <p>We set <strong>no cookies</strong>. When you vote, your browser keeps a session token in its local storage so we can recognise your vote; this is strictly necessary for the voting you asked for and is removed when you sign out or clear the site’s data. Because nothing optional is stored on your device, there is no cookie banner to accept.</p>
 
           <h2>Third parties that handle data</h2>
           <ul>
@@ -67,7 +69,7 @@ export default function Privacy() {
           <p>Finished matchups keep their anonymous totals (they identify nobody). For any other request, see “Contact”. Votes are kept while your account exists.</p>
 
           <h2>Children</h2>
-          <p>LP Showdown is not directed at children under 16. Please do not sign in if you are younger than that.</p>
+          <p>LP Showdown is not directed at children under 16. Please do not vote if you are younger than that.</p>
 
           <h2>Contact</h2>
           <p><ContactLine /></p>

@@ -13,7 +13,7 @@ vi.mock('@/lib/auth', () => ({ useAuth: () => auth.value }));
 
 import Home from '@/pages/Home';
 
-const signedOut = () => (auth.value = { configured: true, loading: false, email: null, isAdmin: false, signInWithEmail: vi.fn(), verifyCode: vi.fn(), signOut: vi.fn() });
+const signedOut = () => (auth.value = { configured: true, loading: false, email: null, userId: null, isAnonymous: false, isAdmin: false, ensureSession: vi.fn().mockResolvedValue(undefined), signInWithEmail: vi.fn(), verifyCode: vi.fn(), signOut: vi.fn() });
 const signedIn = () => (auth.value = { ...auth.value, email: 'fan@example.com' });
 
 beforeEach(() => {
@@ -80,11 +80,22 @@ describe('Home — the daily matchup', () => {
     expect(screen.getByTestId('countdown')).toHaveAttribute('data-text', '12:00:00');
   });
 
-  it('asks signed-out visitors to sign in instead of voting', async () => {
+  it('lets a visitor vote without signing in: a session is created on the first tap, then the vote is cast', async () => {
     api.getHome.mockResolvedValue(home());
+    api.castVote.mockResolvedValue(matchup({ my_vote: 'a' }));
     render(<MemoryRouter><Home /></MemoryRouter>);
     await user().click((await screen.findAllByRole('button', { name: /^vote for breaking/i }))[0]);
-    expect(await screen.findByRole('dialog')).toHaveTextContent(/sign in to vote/i);
+    expect(auth.value.ensureSession).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.castVote).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('falls back to email sign-in only if an anonymous session cannot be created', async () => {
+    api.getHome.mockResolvedValue(home());
+    auth.value.ensureSession = vi.fn().mockRejectedValue(new ApiError('AUTH_REQUIRED'));
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    await user().click((await screen.findAllByRole('button', { name: /^vote for breaking/i }))[0]);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/sign in/i);
     expect(api.castVote).not.toHaveBeenCalled();
   });
 

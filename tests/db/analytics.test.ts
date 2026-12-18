@@ -200,3 +200,53 @@ describe('privacy', () => {
     expect(await t.err(() => t.as('authenticated', u, () => t.q(`select public._prune_analytics()`)))).toMatch(/permission denied/i);
   });
 });
+
+describe('per-network vote cap', () => {
+  const cast = async (ip: string | null, song: 'a' | 'b' = 'a') => {
+    const u = await t.user();
+    const m = await t.openMatchup();
+    await from(ip ? { 'cf-connecting-ip': ip, 'user-agent': UA_CHROME } : { 'user-agent': UA_CHROME });
+    return t.as('authenticated', u, () => t.q(`select public.cast_vote($1,$2)`, [m.id, song === 'a' ? m.song_a_id : m.song_b_id]));
+  };
+
+  it('allows 5 votes per matchup from one network and rejects the 6th, without counting it', async () => {
+    await t.songs(8); await t.init();
+    for (let i = 0; i < 5; i++) await cast('203.0.113.7');
+    expect(await t.err(() => cast('203.0.113.7'))).toMatch(/RATE_LIMITED/);
+    await cast('203.0.113.8');                                       // another network is unaffected
+    const m = await t.openMatchup();
+    expect((await t.one(`select votes_a from public.matchup_tallies where matchup_id = $1`, [m.id])).votes_a).toBe(6);
+  });
+
+  it('does not let a visitor dodge the cap by forging X-Forwarded-For', async () => {
+    await t.songs(8); await t.init();
+    const u = async (xff: string) => { const id = await t.user(); const m = await t.openMatchup();
+      await from({ 'cf-connecting-ip': '198.51.100.9', 'x-forwarded-for': xff, 'user-agent': UA_CHROME });
+      return t.as('authenticated', id, () => t.q(`select public.cast_vote($1,$2)`, [m.id, m.song_a_id])); };
+    for (let i = 0; i < 5; i++) await u(`10.0.0.${i}, 198.51.100.9`);
+    expect(await t.err(() => u('10.9.9.9, 198.51.100.9'))).toMatch(/RATE_LIMITED/);
+  });
+
+  it('stores only a salted hash, hidden from clients, and clears it after the matchup is over', async () => {
+    await t.songs(8); await t.init();
+    await cast('203.0.113.7');
+    const m = await t.openMatchup();
+    const row = await t.one(`select * from public.vote_ip_guard`);
+    expect(row.ip_hash).toMatch(/^[0-9a-f]{32}$/);
+    expect(JSON.stringify(row)).not.toContain('203.0.113.7');
+    const u = await t.user();
+    expect(await t.err(() => t.as('authenticated', u, () => t.q(`select * from public.vote_ip_guard`)))).toMatch(/permission denied/i);
+    await t.tick(new Date(new Date(m.ends_at).getTime() + 60_000));
+    await t.db.exec(`set session_replication_role = replica`);
+    await t.q(`update public.matchups set finalized_at = now() - interval '3 days' where id = $1`, [m.id]);
+    await t.db.exec(`set session_replication_role = origin`);
+    await t.q(`select public._prune_analytics()`);
+    expect((await t.one(`select count(*)::int n from public.vote_ip_guard`)).n).toBe(0);
+  });
+
+  it('skips the cap when no address is available (e.g. direct SQL)', async () => {
+    await t.songs(8); await t.init();
+    for (let i = 0; i < 7; i++) await cast(null);
+    expect((await t.one(`select count(*)::int n from public.votes`)).n).toBe(7);
+  });
+});

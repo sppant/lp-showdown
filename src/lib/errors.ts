@@ -6,7 +6,8 @@ export class ApiError extends Error {
 }
 
 const MESSAGES: Record<string, string> = {
-  AUTH_REQUIRED: 'Sign in to vote.',
+  AUTH_REQUIRED: 'Sign in with your email to vote.',
+  RATE_LIMITED: 'Too many votes have come from your network address for this matchup. Try again from another connection.',
   ALREADY_VOTED: 'You already voted in this matchup. Votes are final.',
   VOTING_CLOSED: 'Voting for this matchup has closed.',
   VOTING_PAUSED: 'Voting is paused right now. Check back soon.',
