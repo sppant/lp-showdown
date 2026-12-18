@@ -1,10 +1,27 @@
-<!-- Paste into Supabase Dashboard → Authentication → Emails, for BOTH "Magic Link" and "Confirm signup".
+<!-- Paste into Supabase Dashboard → Authentication → Emails, for BOTH "Magic link or OTP" and "Confirm sign up".
+     Subject: Your LP Showdown sign-in code: {{ .Token }}
      {{ .ConfirmationURL }} = one-click link, {{ .Token }} = 6-digit code (used by the in-app code box). -->
-<div style="font-family:Arial,Helvetica,sans-serif;background:#050505;color:#f4f1ec;padding:32px">
-  <h1 style="margin:0 0 8px;letter-spacing:2px">LP SHOWDOWN</h1>
-  <p>Tap to sign in and cast your vote:</p>
-  <p><a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#e1251b;color:#fff;padding:14px 22px;text-decoration:none;font-weight:bold">SIGN IN</a></p>
-  <p>Or enter this code on the site:</p>
-  <p style="font-size:32px;letter-spacing:8px;font-weight:bold">{{ .Token }}</p>
-  <p style="color:#a9a6a1;font-size:12px">Unofficial fan project. If you didn’t request this, ignore this email.</p>
-</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#050505;padding:32px 16px;">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background-color:#111113;border:1px solid #242428;">
+      <tr><td style="padding:28px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;">
+        <span style="display:inline-block;background:#e1251b;color:#ffffff;font-weight:bold;font-size:14px;letter-spacing:1px;padding:6px 8px;">LP</span>
+        <span style="color:#f4f1ec;font-weight:bold;font-size:20px;letter-spacing:2px;padding-left:8px;vertical-align:middle;">SHOWDOWN</span>
+      </td></tr>
+      <tr><td style="padding:24px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;color:#f4f1ec;">
+        <p style="margin:0;font-size:22px;font-weight:bold;line-height:1.3;">Sign in to LP Showdown to cast your vote.</p>
+        <p style="margin:12px 0 0 0;font-size:15px;line-height:1.5;color:#a9a6a1;">You asked to sign in to the Linkin Park daily song tournament. One matchup a day, one vote each.</p>
+      </td></tr>
+      <tr><td style="padding:24px 32px 0 32px;">
+        <a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#e1251b;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:15px;letter-spacing:1px;text-decoration:none;padding:14px 26px;">SIGN IN</a>
+      </td></tr>
+      <tr><td style="padding:24px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;color:#a9a6a1;font-size:14px;">
+        Or enter this code on the site:
+        <div style="margin-top:8px;font-family:'Courier New',monospace;font-size:32px;letter-spacing:8px;font-weight:bold;color:#f4f1ec;">{{ .Token }}</div>
+      </td></tr>
+      <tr><td style="padding:28px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;color:#6d6b68;font-size:12px;line-height:1.5;">
+        Unofficial fan project, not affiliated with Linkin Park. If you didn’t request this, you can ignore this email.
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
