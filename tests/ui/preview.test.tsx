@@ -38,7 +38,7 @@ describe('song previews', () => {
 
   it('builds the thumbnail chain: explicit artwork, then max-res, then hq, then generated art', () => {
     expect(artworkSources({ ...songA, artwork_url: 'https://x/y.jpg' })).toEqual([
-      'https://x/y.jpg', 'https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg', 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg']);
+      'https://x/y.jpg', 'https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg', 'https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg']);
     expect(artworkSources({ ...songB })).toEqual([]);
     const { container } = render(<Artwork song={songB} />);
     expect(container.querySelector('svg')).toBeTruthy();

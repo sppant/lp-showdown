@@ -119,7 +119,7 @@ type ArtSong = Pick<Song, 'slug' | 'title' | 'album' | 'release_year' | 'track_n
 export function artworkSources(song: ArtSong): string[] {
   const out: string[] = [];
   if (song.artwork_url) out.push(song.artwork_url);
-  if (song.youtube_id) out.push(`https://i.ytimg.com/vi/${song.youtube_id}/maxresdefault.jpg`, `https://i.ytimg.com/vi/${song.youtube_id}/hqdefault.jpg`);
+  if (song.youtube_id) out.push(`https://i.ytimg.com/vi/${song.youtube_id}/maxresdefault.jpg`, `https://i.ytimg.com/vi/${song.youtube_id}/mqdefault.jpg`);
   return out;
 }
 
