@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { ApiError, toApiError } from './errors';
 import type {
-  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, HomeData, MatchupView, SongImport, StatsData,
+  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData,
 } from './types';
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
@@ -15,6 +15,7 @@ export const getHome = () => rpc<HomeData>('get_home');
 export const getHallOfFame = () => rpc<HallData>('get_hall_of_fame');
 export const getStats = () => rpc<StatsData>('get_stats');
 export const getMatchupCountries = (matchupId: string) => rpc<MatchupCountries>('get_matchup_countries', { p_matchup_id: matchupId });
+export const getPulse = (days = 14) => rpc<PulseData>('get_pulse', { p_days: days });
 export const getAudience = () => rpc<AudienceData>('get_audience');
 export const adminAnalytics = (days: number) => rpc<AnalyticsData>('admin_analytics', { p_days: days });
 export const castVote = (matchupId: string, songId: string) =>

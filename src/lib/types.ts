@@ -188,3 +188,12 @@ export interface MatchupCountries {
   countries?: { country: string; winner_votes: number; loser_votes: number }[];
   other?: { winner_votes: number; loser_votes: number };
 }
+
+export interface PulseData {
+  days: number;
+  online_now: number;
+  countries_count: number;
+  series: AnalyticsData['series'];
+  hours: AnalyticsData['hours'];
+  previews: AnalyticsData['previews'];
+}

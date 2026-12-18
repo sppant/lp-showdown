@@ -156,3 +156,20 @@ describe('get_matchup_countries', () => {
     expect(JSON.stringify(r)).not.toContain('BR');
   });
 });
+
+describe('get_pulse (public)', () => {
+  it('is readable by anyone and exposes totals only', async () => {
+    await t.songs(8); await t.init();
+    const m = await t.openMatchup();
+    await from({ 'cf-ipcountry': 'GR', 'user-agent': UA_CHROME, 'x-forwarded-for': '9.9.9.9' });
+    await track('visit', '/', 'reddit.com'); await track('pageview', '/'); await track('listen', '/', null, m.song_a_id);
+    const p = (await t.as('anon', null, () => t.one(`select public.get_pulse(7) as p`))).p;
+    expect(p.series.at(-1)).toMatchObject({ visitors: 1, pageviews: 1, listens: 1 });
+    expect(p.online_now).toBe(1);
+    expect(p.countries_count).toBe(1);
+    expect(p.previews).toHaveLength(1);
+    expect(Object.keys(p).sort()).toEqual(['countries_count', 'days', 'hours', 'online_now', 'previews', 'series']);
+    expect(JSON.stringify(p)).not.toMatch(/reddit|chrome|desktop|9\.9\.9\.9|GR/);
+    expect((await t.as('anon', null, () => t.one(`select public.get_pulse(9999) as p`))).p.days).toBe(30);
+  });
+});

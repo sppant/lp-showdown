@@ -3,6 +3,7 @@ import { PageTitle, Section, ErrorState, EmptyState, ConfigNeeded } from '@/comp
 import { useAuth } from '@/lib/auth';
 import { getAudience, getStats } from '@/lib/api';
 import { CountryList } from '@/components/CountryList';
+import { PulsePanel } from '@/components/PulsePanel';
 import { useAsync } from '@/lib/useAsync';
 import { splitPercent } from '@/lib/percent';
 import type { Highlight } from '@/lib/types';
@@ -52,6 +53,8 @@ export default function Statistics() {
                 <Stat label="Participating songs" value={`${data.songs ?? 0}`} sub={`${data.songs_alive ?? 0} still alive`} />
                 <Stat label="Stage" value={<span className="text-4xl sm:text-5xl">{data.stage}</span>} />
               </div>
+
+              <PulsePanel />
 
               {data.champion && (
                 <div className="border border-blood/60 p-8">

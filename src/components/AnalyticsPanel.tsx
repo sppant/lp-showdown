@@ -9,7 +9,7 @@ import { CountryList } from './CountryList';
 const fmt = (n: number) => n.toLocaleString('en-US');
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
-function Card({ title, sub, children, className = '' }: { title: string; sub?: string; children: ReactNode; className?: string }) {
+export function Card({ title, sub, children, className = '' }: { title: string; sub?: string; children: ReactNode; className?: string }) {
   return (
     <section className={`border border-white/10 p-5 ${className}`}>
       <h3 className="label text-bone">{title}</h3>
@@ -31,7 +31,7 @@ function Sparkline({ values, className = '' }: { values: number[]; className?: s
   );
 }
 
-function Kpi({ label, value, series, testId }: { label: string; value: number; series: number[]; testId: string }) {
+export function Kpi({ label, value, series, testId }: { label: string; value: number; series: number[]; testId: string }) {
   return (
     <div className="border border-white/10 p-4">
       <p className="label">{label}</p>
@@ -42,7 +42,7 @@ function Kpi({ label, value, series, testId }: { label: string; value: number; s
 }
 
 /** Pageview bars with the daily-visitor line over them. */
-function DayChart({ series }: { series: AnalyticsData['series'] }) {
+export function DayChart({ series }: { series: AnalyticsData['series'] }) {
   const W = 640, H = 180, pad = { l: 36, r: 8, t: 10, b: 22 };
   const max = Math.max(4, ...series.map((s) => s.pageviews));
   const nice = Math.ceil(max / 4) * 4;
@@ -77,7 +77,7 @@ function DayChart({ series }: { series: AnalyticsData['series'] }) {
 }
 
 /** 24 cells (midnight to midnight, Eastern), shaded by pageviews. */
-function HourStrip({ hours }: { hours: AnalyticsData['hours'] }) {
+export function HourStrip({ hours }: { hours: AnalyticsData['hours'] }) {
   const by = new Map(hours.map((h) => [h.hour, h.n]));
   const max = Math.max(1, ...hours.map((h) => h.n));
   const peak = hours.slice().sort((a, b) => b.n - a.n)[0];
