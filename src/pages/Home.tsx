@@ -12,9 +12,9 @@ import type { HomeData, MatchupView } from '@/lib/types';
 
 function Chip({ label, value, live }: { label: string; value: string; live?: boolean }) {
   return (
-    <div className="border-l-2 border-blood pl-4">
+    <div className="border-l-2 border-blood pl-2 sm:pl-3">
       <p className="label">{label}</p>
-      <p className="mt-1 flex items-center gap-2 font-mono text-lg font-bold uppercase tracking-wider">
+      <p className="mt-0.5 flex items-center gap-2 font-mono text-[11px] font-bold uppercase leading-tight tracking-wide sm:text-base sm:tracking-wider">
         {live && <span aria-hidden className="pulse-dot inline-block h-2.5 w-2.5 rounded-full bg-blood" />}{value}
       </p>
     </div>
@@ -50,15 +50,14 @@ export default function Home() {
 
   return (
     <>
-      <Section className="pb-10 pt-12 sm:pt-20">
+      <Section className="pb-5 pt-6 sm:pt-9">
         <p className="label text-blood-bright">Two songs. One choice. One winner. Every day.</p>
-        <h1 className="display mt-4 text-balance text-[clamp(3.25rem,11.5vw,9.5rem)]">
+        <h1 className="display mt-2 text-balance text-[clamp(2.1rem,5.2vw,4rem)]">
           Which song deserves to <span className="text-blood">survive?</span>
         </h1>
-        <p className="mt-6 max-w-xl text-lg text-bone-dim sm:text-xl">Two songs enter. One advances. The Linkin Park community decides.</p>
 
         {data && t && status && (
-          <div className="mt-10 grid grid-cols-1 gap-x-12 gap-y-6 sm:grid-cols-3" data-testid="hero-status">
+          <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-3 sm:mt-4 sm:flex sm:flex-wrap sm:gap-x-8" data-testid="hero-status">
             <Chip label="Day" value={cur ? `${cur.day_number} / ${t.total_matchups}` : `${t.completed_matchups} / ${t.total_matchups}`} />
             <Chip label="Stage" value={champion ? 'Champion crowned' : cur?.stage ?? '—'} />
             <Chip label="Voting" value={status.text} live={status.open} />
