@@ -7,11 +7,13 @@ import Statistics from '@/pages/Statistics';
 import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
 import { ScrollToTop } from '@/components/ScrollToTop';
+import { PageTracker } from '@/components/PageTracker';
 
 export default function App() {
   return (
     <div className="grain vignette relative flex min-h-dvh flex-col bg-ink-950">
       <ScrollToTop />
+      <PageTracker />
       <Header />
       <main className="relative z-10 flex-1">
         <Routes>

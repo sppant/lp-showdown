@@ -6,14 +6,14 @@ const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.value }));
 const api = vi.hoisted(() => ({
   adminOverview: vi.fn(), adminImportSongs: vi.fn(), adminInitialize: vi.fn(), adminSetPaused: vi.fn(),
-  adminRunFinalization: vi.fn(), adminReset: vi.fn(),
+  adminRunFinalization: vi.fn(), adminReset: vi.fn(), adminAnalytics: vi.fn(),
 }));
 vi.mock('@/lib/api', () => api);
 
 import Admin from '@/pages/Admin';
 
 const base = { configured: true, loading: false, signInWithEmail: vi.fn(), verifyCode: vi.fn(), signOut: vi.fn() };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); api.adminAnalytics.mockReturnValue(new Promise(() => {})); });
 
 describe('Admin page gating', () => {
   it('shows no controls to signed-out visitors', () => {

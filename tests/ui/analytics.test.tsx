@@ -1,0 +1,101 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+
+const api = vi.hoisted(() => ({ adminAnalytics: vi.fn(), getAudience: vi.fn(), getStats: vi.fn() }));
+vi.mock('@/lib/api', () => api);
+vi.mock('@/lib/auth', () => ({ useAuth: () => ({ configured: true }) }));
+
+import { AnalyticsPanel } from '@/components/AnalyticsPanel';
+import Statistics from '@/pages/Statistics';
+import { flag, countryName } from '@/lib/geo';
+import { trackingAllowed, externalReferrerHost } from '@/lib/analytics';
+
+const series = [
+  { day: '2026-12-16', pageviews: 10, visitors: 6, votes: 2, listens: 1 },
+  { day: '2026-12-17', pageviews: 30, visitors: 12, votes: 5, listens: 4 },
+];
+const data = {
+  days: 7, server_now: '2026-12-18T17:00:00Z', online_now: 4, first_event_at: '2026-12-16T01:00:00Z', series,
+  countries: [{ country: 'GR', visitors: 9, pageviews: 30, votes: 4 }, { country: 'US', visitors: 3, pageviews: 8, votes: 1 }, { country: '??', visitors: 1, pageviews: 2, votes: 0 }],
+  hours: [{ hour: 20, n: 25 }, { hour: 9, n: 15 }],
+  devices: [{ name: 'mobile', n: 10 }, { name: 'desktop', n: 5 }], browsers: [{ name: 'chrome', n: 8 }],
+  referrers: [{ name: 'reddit.com', n: 3 }], pages: [{ name: '/', n: 30 }],
+  previews: [{ title: 'Numb', album: 'Meteora', n: 5 }],
+  funnel: { visited: 18, listened: 5, signin_started: 4, signed_in: 3, voted: 7 },
+};
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('analytics dashboard', () => {
+  it('shows totals, live visitors, countries with flags and the funnel', async () => {
+    api.adminAnalytics.mockResolvedValue(data);
+    render(<AnalyticsPanel />);
+    expect(await screen.findByTestId('kpi-pageviews')).toHaveTextContent('40');
+    expect(screen.getByTestId('kpi-visitors')).toHaveTextContent('18');
+    expect(screen.getByTestId('kpi-votes')).toHaveTextContent('7');
+    expect(screen.getByTestId('online-now')).toHaveTextContent('4 online now');
+    const countries = within(screen.getByTestId('admin-countries'));
+    expect(countries.getByText('Greece')).toBeInTheDocument();
+    expect(countries.getByText('🇬🇷')).toBeInTheDocument();
+    expect(countries.getByText('Unknown')).toBeInTheDocument();
+    expect(within(screen.getByTestId('funnel')).getByText('Signed in')).toBeInTheDocument();
+    expect(screen.getByText(/no cookies, no ip addresses stored/i)).toBeInTheDocument();
+  });
+
+  it('reloads for the chosen period', async () => {
+    api.adminAnalytics.mockResolvedValue(data);
+    render(<AnalyticsPanel />);
+    await screen.findByTestId('kpi-pageviews');
+    expect(api.adminAnalytics).toHaveBeenLastCalledWith(14);
+    await userEvent.click(screen.getByRole('button', { name: '30d' }));
+    expect(api.adminAnalytics).toHaveBeenLastCalledWith(30);
+  });
+
+  it('shows a readable error instead of blank charts', async () => {
+    api.adminAnalytics.mockRejectedValue(new Error('boom'));
+    render(<AnalyticsPanel />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+});
+
+describe('public "Around the world"', () => {
+  const stats = { tournament: { id: 't', name: 'T', status: 'active', total_matchups: 83, completed_matchups: 1 }, total_votes: 5, completed_matchups: 1, songs: 84, songs_alive: 83, stage: 'Round of 84', albums: [] };
+  it('lists vote totals per country and says nothing about individuals', async () => {
+    api.getStats.mockResolvedValue(stats);
+    api.getAudience.mockResolvedValue({ countries: [{ country: 'BR', votes: 3 }, { country: 'DE', votes: 2 }], unknown_votes: 0, total_votes: 5 });
+    render(<MemoryRouter><Statistics /></MemoryRouter>);
+    const box = await screen.findByTestId('audience');
+    expect(box).toHaveTextContent('2 countries');
+    expect(within(box).getByText('Brazil')).toBeInTheDocument();
+    expect(box).toHaveTextContent(/never linked to who cast it/i);
+  });
+  it('hides the section until a vote has a known country', async () => {
+    api.getStats.mockResolvedValue(stats);
+    api.getAudience.mockResolvedValue({ countries: [], unknown_votes: 2, total_votes: 2 });
+    render(<MemoryRouter><Statistics /></MemoryRouter>);
+    await screen.findByTestId('album-bars');
+    expect(screen.queryByTestId('audience')).toBeNull();
+  });
+});
+
+describe('tracking client', () => {
+  it('respects Do Not Track, Global Privacy Control and development mode', () => {
+    expect(trackingAllowed({ dev: false, dnt: null, gpc: false })).toBe(true);
+    expect(trackingAllowed({ dev: false, dnt: '0' })).toBe(true);
+    expect(trackingAllowed({ dev: true })).toBe(false);
+    expect(trackingAllowed({ dev: false, dnt: '1' })).toBe(false);
+    expect(trackingAllowed({ dev: false, gpc: true })).toBe(false);
+  });
+  it('reports only external referrer hosts', () => {
+    expect(externalReferrerHost('https://www.reddit.com/r/linkinpark/comments/x?utm=1', 'sppant.github.io')).toBe('reddit.com');
+    expect(externalReferrerHost('https://sppant.github.io/lp-showdown/', 'sppant.github.io')).toBeUndefined();
+    expect(externalReferrerHost('', 'x.io')).toBeUndefined();
+    expect(externalReferrerHost('not a url', 'x.io')).toBeUndefined();
+  });
+  it('turns country codes into flags and names', () => {
+    expect(flag('GR')).toBe('🇬🇷'); expect(flag('??')).toBe('🌐');
+    expect(countryName('JP')).toBe('Japan'); expect(countryName('??')).toBe('Unknown');
+  });
+});

@@ -1,0 +1,132 @@
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { TestDb } from './harness';
+
+let t: TestDb;
+beforeAll(async () => { t = await TestDb.create(); });
+beforeEach(async () => { await t.reset(); });
+
+const UA_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1';
+const UA_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+async function from(h: Record<string, string>) {
+  await t.q(`select set_config('request.headers', $1, false)`, [JSON.stringify(h)]);
+}
+const track = (kind: string, path: string | null = '/', ref: string | null = null, song: string | null = null) =>
+  t.as('anon', null, () => t.q(`select public.track_event($1, $2, $3, $4)`, [kind, path, ref, song]));
+
+describe('track_event', () => {
+  it('records country, device and browser from the request, and never an IP or user agent', async () => {
+    await from({ 'cf-ipcountry': 'gr', 'user-agent': UA_IPHONE, 'x-forwarded-for': '203.0.113.9, 10.0.0.1' });
+    await track('pageview', '/statistics');
+    const e = await t.one(`select * from public.analytics_events`);
+    expect(e).toMatchObject({ kind: 'pageview', path: '/statistics', country: 'GR', device: 'mobile', browser: 'safari' });
+    expect(JSON.stringify(e)).not.toContain('203.0.113.9');
+    expect(JSON.stringify(e)).not.toMatch(/iPhone|Mozilla/);
+    expect(e.visitor).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('gives the same visitor hash to the same browser and a different one to anyone else', async () => {
+    await from({ 'cf-ipcountry': 'US', 'user-agent': UA_CHROME, 'x-forwarded-for': '198.51.100.1' });
+    await track('pageview'); await track('pageview');
+    await from({ 'cf-ipcountry': 'US', 'user-agent': UA_CHROME, 'x-forwarded-for': '198.51.100.2' });
+    await track('pageview');
+    const v = (await t.q(`select visitor from public.analytics_events order by id`)).map((r) => r.visitor);
+    expect(v[0]).toBe(v[1]);
+    expect(v[2]).not.toBe(v[0]);
+  });
+
+  it('ignores unknown or client-claimed event kinds, bad paths and bad referrers', async () => {
+    await from({ 'cf-ipcountry': 'DE', 'user-agent': UA_CHROME });
+    await track('vote'); await track('drop table'); await track('pageview', '/x?token=secret#frag', 'Evil Host!');
+    const rows = await t.q(`select kind, path, referrer_host from public.analytics_events`);
+    expect(rows).toEqual([{ kind: 'pageview', path: '/other', referrer_host: null }]);
+  });
+
+  it('treats Cloudflare\'s unknown-country markers as no country', async () => {
+    await from({ 'cf-ipcountry': 'XX', 'user-agent': UA_CHROME }); await track('pageview');
+    await from({ 'cf-ipcountry': 'T1', 'user-agent': UA_CHROME }); await track('pageview');
+    expect((await t.q(`select country from public.analytics_events`)).map((r) => r.country)).toEqual([null, null]);
+  });
+
+  it('drops events beyond 60 a minute from one visitor', async () => {
+    await from({ 'cf-ipcountry': 'FR', 'user-agent': UA_CHROME, 'x-forwarded-for': '192.0.2.5' });
+    for (let i = 0; i < 65; i++) await track('pageview');
+    expect((await t.one(`select count(*)::int n from public.analytics_events`)).n).toBe(60);
+  });
+});
+
+describe('analytics privacy and access', () => {
+  it('hides raw events, the salt and the dashboard from clients and ordinary users', async () => {
+    const u = await t.user();
+    for (const role of ['anon', 'authenticated'] as const) {
+      for (const sql of [`select * from public.analytics_events`, `select * from public.analytics_secret`, `insert into public.analytics_events (kind) values ('pageview')`,
+                         `select public._log_event('pageview', null, null, null, null)`]) {
+        expect(await t.err(() => t.as(role, u, () => t.q(sql))), `${role}: ${sql}`).toMatch(/permission denied/i);
+      }
+    }
+    expect(await t.err(() => t.as('authenticated', u, () => t.q(`select public.admin_analytics(7)`)))).toMatch(/NOT_AUTHORIZED/);
+    expect(await t.err(() => t.as('anon', null, () => t.q(`select public.admin_analytics(7)`)))).toMatch(/permission denied/i);
+  });
+});
+
+describe('votes carry their country', () => {
+  async function voteFrom(country: string, ua = UA_CHROME) {
+    const u = await t.user();
+    const m = await t.openMatchup();
+    await from({ 'cf-ipcountry': country, 'user-agent': ua });
+    await t.as('authenticated', u, () => t.q(`select public.cast_vote($1,$2)`, [m.id, m.song_a_id]));
+    return u;
+  }
+
+  it('stores a server-derived country on each vote and logs a vote event', async () => {
+    await t.songs(8); await t.init();
+    await voteFrom('GR'); await voteFrom('GR'); await voteFrom('BR'); await voteFrom('XX');
+    expect((await t.q(`select country, count(*)::int n from public.votes group by 1 order by n desc, 1`)).map((r) => [r.country, r.n]))
+      .toEqual([['GR', 2], ['BR', 1], [null, 1]]);
+    expect((await t.one(`select count(*)::int n from public.analytics_events where kind = 'vote'`)).n).toBe(4);
+  });
+
+  it('serves public aggregates without exposing who voted', async () => {
+    await t.songs(8); await t.init();
+    await voteFrom('GR'); await voteFrom('GR'); await voteFrom('BR'); await voteFrom('XX');
+    const a = (await t.as('anon', null, () => t.one(`select public.get_audience() as a`))).a;
+    expect(a).toEqual({ countries: [{ country: 'GR', votes: 2 }, { country: 'BR', votes: 1 }], unknown_votes: 1, total_votes: 4 });
+    expect(JSON.stringify(a)).not.toMatch(/user|[0-9a-f]{8}-[0-9a-f]{4}/);
+  });
+});
+
+describe('admin_analytics', () => {
+  it('summarises countries, devices, referrers, funnel and previews for an admin', async () => {
+    await t.songs(8); await t.init();
+    const admin = await t.makeAdmin();
+    const m = await t.openMatchup();
+    const visit = async (country: string, ua: string, ip: string, extra: () => Promise<void> = async () => {}) => {
+      await from({ 'cf-ipcountry': country, 'user-agent': ua, 'x-forwarded-for': ip });
+      await track('visit', '/', 'reddit.com'); await track('pageview', '/'); await extra();
+    };
+    await visit('GR', UA_CHROME, '1.1.1.1', async () => { await track('listen', '/', null, m.song_a_id); await track('signin_started'); });
+    await visit('GR', UA_IPHONE, '1.1.1.2');
+    await visit('US', UA_CHROME, '1.1.1.3', async () => { await track('listen', '/', null, m.song_a_id); });
+    await from({ 'cf-ipcountry': 'US', 'user-agent': UA_CHROME, 'x-forwarded-for': '1.1.1.3' });
+    const voter = await t.user();
+    await t.as('authenticated', voter, () => t.q(`select public.cast_vote($1,$2)`, [m.id, m.song_a_id]));
+
+    const a = (await t.as('authenticated', admin, () => t.one(`select public.admin_analytics(7) as a`))).a;
+    expect(a.series).toHaveLength(7);
+    expect(a.series.at(-1)).toMatchObject({ pageviews: 3, visitors: 3, votes: 1, listens: 2 });
+    expect(a.countries.map((c: any) => [c.country, c.visitors, c.votes])).toEqual([['GR', 2, 0], ['US', 1, 1]]);
+    expect(a.devices).toEqual(expect.arrayContaining([{ name: 'desktop', n: 2 }, { name: 'mobile', n: 1 }]));
+    expect(a.referrers).toEqual([{ name: 'reddit.com', n: 3 }]);
+    expect(a.funnel).toEqual({ visited: 3, listened: 2, signin_started: 1, signed_in: 0, voted: 1 });
+    expect(a.previews).toHaveLength(1);
+    expect(a.previews[0].n).toBe(2);
+    expect(a.online_now).toBe(3);
+    expect(a.hours.reduce((s: number, h: any) => s + h.n, 0)).toBe(3);
+  });
+
+  it('clamps the requested window', async () => {
+    const admin = await t.makeAdmin();
+    const a = (await t.as('authenticated', admin, () => t.one(`select public.admin_analytics(100000) as a`))).a;
+    expect(a.days).toBe(90); expect(a.series).toHaveLength(90);
+  });
+});

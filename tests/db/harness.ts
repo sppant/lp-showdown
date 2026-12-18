@@ -51,7 +51,8 @@ export class TestDb {
 
   async reset() {
     await this.db.exec(`delete from public.tournaments; delete from public.songs; delete from public.admins;
-                        delete from auth.users; delete from public.engine_state;`);
+                        delete from auth.users; delete from public.engine_state; delete from public.analytics_events;
+                        select set_config('request.headers', '', false);`);
   }
 
   async user(email = `u${Math.random().toString(36).slice(2)}@test.dev`): Promise<string> {

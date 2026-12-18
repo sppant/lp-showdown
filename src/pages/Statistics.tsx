@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { PageTitle, Section, ErrorState, EmptyState, ConfigNeeded } from '@/components/StateBlocks';
 import { useAuth } from '@/lib/auth';
-import { getStats } from '@/lib/api';
+import { getAudience, getStats } from '@/lib/api';
+import { CountryList } from '@/components/CountryList';
 import { useAsync } from '@/lib/useAsync';
 import { splitPercent } from '@/lib/percent';
 import type { Highlight } from '@/lib/types';
@@ -33,6 +34,7 @@ function Moment({ title, h }: { title: string; h: Highlight | null | undefined }
 export default function Statistics() {
   const { configured } = useAuth();
   const { data, error, loading, reload } = useAsync(() => (configured ? getStats() : Promise.reject(new Error('NOT_CONFIGURED'))), [configured]);
+  const audience = useAsync(() => (configured ? getAudience() : Promise.resolve(null)), [configured]).data;
   const albums = data?.albums ?? [];
   const maxEntered = Math.max(1, ...albums.map((a) => a.entered));
   return (
@@ -63,6 +65,19 @@ export default function Statistics() {
                 <Moment title="Closest matchup" h={data.closest} />
                 <Moment title="Biggest victory" h={data.biggest_victory} />
               </div>
+
+              {audience && audience.countries.length > 0 && (
+                <div data-testid="audience">
+                  <h2 className="display text-4xl sm:text-5xl">Around the world</h2>
+                  <p className="mt-2 max-w-xl text-bone-dim">
+                    Votes so far have come from <strong className="text-white">{audience.countries.length} {audience.countries.length === 1 ? 'country' : 'countries'}</strong>.
+                    Only totals are shown: where a vote came from is never linked to who cast it.
+                  </p>
+                  <div className="mt-6 max-w-2xl">
+                    <CountryList rows={audience.countries.map((c) => ({ country: c.country, value: c.votes }))} unit="votes" limit={10} testId="audience-countries" />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <h2 className="display text-4xl sm:text-5xl">Album survival</h2>

@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Check, Loader2 } from 'lucide-react';
 import type { Song } from '@/lib/types';
 import { Artwork } from './Artwork';
+import { SongPreview } from './SongPreview';
 
 export type PanelMode = 'vote' | 'locked' | 'result';
 
@@ -18,9 +19,11 @@ interface Props {
   disabled?: boolean;
   onVote?: () => void;
   lockedLabel?: string;
+  previewing?: boolean;
+  onPreview?: () => void;
 }
 
-export function SongPanel({ song, mode, percent = 0, votes = 0, hasVotes = true, isMine, outcome, busy, disabled, onVote, lockedLabel }: Props) {
+export function SongPanel({ song, mode, percent = 0, votes = 0, hasVotes = true, isMine, outcome, busy, disabled, onVote, lockedLabel, previewing = false, onPreview }: Props) {
   const dim = outcome === 'eliminated';
   return (
     <motion.article
@@ -46,6 +49,8 @@ export function SongPanel({ song, mode, percent = 0, votes = 0, hasVotes = true,
           {song.featuring && <p className="label mt-2 normal-case tracking-wide">feat. {song.featuring}</p>}
           <p className="label mt-3 text-bone-dim">{song.album} · {song.release_year}</p>
         </div>
+
+        {onPreview && <SongPreview song={song} playing={previewing} onToggle={onPreview} />}
 
         <div className="mt-auto">
           {mode === 'vote' && (

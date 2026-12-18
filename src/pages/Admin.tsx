@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Pause, Play, RefreshCw, Skull, Upload } from 'lucide-react';
 import { PageTitle, Section, ErrorState, ConfigNeeded } from '@/components/StateBlocks';
 import { AuthDialog } from '@/components/AuthDialog';
+import { AnalyticsPanel } from '@/components/AnalyticsPanel';
 import { useAuth } from '@/lib/auth';
 import {
   adminImportSongs, adminInitialize, adminOverview, adminReset, adminRunFinalization, adminSetPaused,
@@ -65,6 +66,7 @@ function Dashboard() {
             <Status data={data} />
             <Controls data={data} busy={busy} run={run} />
             <Setup data={data} busy={busy} run={run} />
+            <AnalyticsPanel />
             <Recent data={data} />
             <Songs data={data} busy={busy} run={run} />
           </>

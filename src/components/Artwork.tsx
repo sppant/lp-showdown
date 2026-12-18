@@ -113,12 +113,27 @@ function Motif({ kind, r }: { kind: (typeof MOTIFS)[number]; r: () => number }) 
   }
 }
 
-export function Artwork({ song, className = '' }: { song: Pick<Song, 'slug' | 'title' | 'album' | 'release_year' | 'track_number' | 'artwork_url'>; className?: string }) {
-  const [broken, setBroken] = useState(false);
-  if (song.artwork_url && !broken) {
+type ArtSong = Pick<Song, 'slug' | 'title' | 'album' | 'release_year' | 'track_number' | 'artwork_url'> & Partial<Pick<Song, 'youtube_id'>>;
+
+/** Image sources in order of preference: explicit artwork, then the official video's thumbnail. */
+export function artworkSources(song: ArtSong): string[] {
+  const out: string[] = [];
+  if (song.artwork_url) out.push(song.artwork_url);
+  if (song.youtube_id) out.push(`https://i.ytimg.com/vi/${song.youtube_id}/maxresdefault.jpg`, `https://i.ytimg.com/vi/${song.youtube_id}/hqdefault.jpg`);
+  return out;
+}
+
+export function Artwork({ song, className = '' }: { song: ArtSong; className?: string }) {
+  const sources = artworkSources(song);
+  const [failed, setFailed] = useState(0); // how many sources have failed so far
+  const src = sources[failed];
+  if (src) {
     return (
-      <img src={song.artwork_url} alt={`${song.title} — ${song.album}`} loading="lazy" onError={() => setBroken(true)}
-        className={`aspect-square w-full object-cover ${className}`} />
+      <img src={src} alt={`${song.title} — ${song.album}`} loading="lazy" referrerPolicy="no-referrer" key={src}
+        onError={() => setFailed((n) => n + 1)}
+        // YouTube answers a missing max-res thumbnail with a tiny grey placeholder instead of a 404.
+        onLoad={(e) => { if (e.currentTarget.naturalWidth <= 120) setFailed((n) => n + 1); }}
+        className={`aspect-square w-full bg-ink-900 object-cover ${className}`} />
     );
   }
   const seed = hash(song.slug);

@@ -1,10 +1,10 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { AdminOverview, HallData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { AdminOverview, AnalyticsData, AudienceData, HallData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
 
 const song = (n: number, slug: string, title: string, album: string, year: number, featuring: string | null = null): Song =>
-  ({ id: `fx-${n}`, slug, title, featuring, album, release_year: year, artwork_url: null, track_number: n });
+  ({ id: `fx-${n}`, slug, title, featuring, album, release_year: year, artwork_url: null, track_number: n, youtube_id: null, preview_start: null });
 
 const A = song(9, 'met-09-breaking-the-habit', 'Breaking the Habit', 'Meteora', 2003);
 const B = song(8, 'ats-08-waiting-for-the-end', 'Waiting for the End', 'A Thousand Suns', 2010);
@@ -82,3 +82,29 @@ export const adminInitialize = unavailable as unknown as (a: unknown) => Promise
 export const adminSetPaused = unavailable as unknown as (p: boolean) => Promise<string>;
 export const adminRunFinalization = unavailable as unknown as (f: boolean) => Promise<Record<string, unknown>>;
 export const adminReset = unavailable as unknown as (c: string) => Promise<void>;
+
+export const getAudience = async (): Promise<AudienceData> => ({
+  countries: [['US', 1480], ['DE', 612], ['BR', 540], ['GB', 377], ['MX', 301], ['GR', 244], ['FR', 190], ['JP', 133], ['IT', 98], ['PL', 61], ['CA', 44]].map(([country, votes]) => ({ country: country as string, votes: votes as number })),
+  unknown_votes: 12, total_votes: 4517,
+});
+
+export const adminAnalytics = async (days: number): Promise<AnalyticsData> => {
+  const today = new Date();
+  const series = Array.from({ length: days }, (_, i) => {
+    const d = new Date(today.getTime() - (days - 1 - i) * 86_400_000);
+    const wave = 1 + 0.5 * Math.sin(i / 2.2);
+    return { day: d.toISOString().slice(0, 10), pageviews: Math.round(420 * wave + i * 9), visitors: Math.round(190 * wave + i * 4), votes: Math.round(120 * wave + i * 3), listens: Math.round(75 * wave) };
+  });
+  return {
+    days, server_now: today.toISOString(), online_now: 23, first_event_at: series[0].day + 'T00:00:00Z', series,
+    countries: [['US', 2100, 5200, 1480], ['DE', 880, 2100, 612], ['BR', 760, 1800, 540], ['GB', 520, 1300, 377], ['MX', 430, 990, 301], ['GR', 330, 800, 244], ['FR', 270, 640, 190], ['JP', 190, 460, 133], ['IT', 140, 330, 98], ['PL', 90, 210, 61], ['CA', 70, 160, 44], ['??', 12, 20, 0]]
+      .map(([country, visitors, pageviews, votes]) => ({ country: country as string, visitors: visitors as number, pageviews: pageviews as number, votes: votes as number })),
+    hours: Array.from({ length: 24 }, (_, hour) => ({ hour, n: Math.round(40 + 160 * Math.exp(-((hour - 20) ** 2) / 18) + 70 * Math.exp(-((hour - 9) ** 2) / 10)) })),
+    devices: [{ name: 'mobile', n: 3800 }, { name: 'desktop', n: 2600 }, { name: 'tablet', n: 190 }],
+    browsers: [{ name: 'chrome', n: 3400 }, { name: 'safari', n: 2300 }, { name: 'firefox', n: 520 }, { name: 'edge', n: 280 }, { name: 'other', n: 90 }],
+    referrers: [{ name: 'direct', n: 1900 }, { name: 'reddit.com', n: 1200 }, { name: 't.co', n: 640 }, { name: 'instagram.com', n: 410 }],
+    pages: [{ name: '/', n: 5100 }, { name: '/statistics', n: 1300 }, { name: '/hall-of-fame', n: 900 }],
+    previews: [{ title: 'Numb', album: 'Meteora', n: 311 }, { title: 'In the End', album: 'Hybrid Theory', n: 287 }, { title: 'Faint', album: 'Meteora', n: 190 }],
+    funnel: { visited: 6600, listened: 2400, signin_started: 1500, signed_in: 1180, voted: 1050 },
+  };
+};

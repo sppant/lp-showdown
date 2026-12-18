@@ -1,3 +1,4 @@
+import { trackSignInStarted, trackSignedInIfStarted } from './analytics';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isConfigured } from './supabase';
@@ -30,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session);
       setLoading(false);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_evt, s) => setSession(s));
+    const { data: sub } = supabase.auth.onAuthStateChange((evt, s) => { setSession(s); if (evt === 'SIGNED_IN') trackSignedInIfStarted(); });
     return () => { active = false; sub.subscription.unsubscribe(); };
   }, []);
 
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`, shouldCreateUser: true },
     });
     if (error) throw new Error(error.message);
+    trackSignInStarted();
   }, []);
 
   const verifyCode = useCallback(async (email: string, code: string) => {

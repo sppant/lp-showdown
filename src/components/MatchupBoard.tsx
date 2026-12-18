@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import type { MatchupView } from '@/lib/types';
 import { splitPercent } from '@/lib/percent';
 import { describeError } from '@/lib/errors';
+import { track } from '@/lib/analytics';
 import { SongPanel } from './SongPanel';
 
 interface Props {
@@ -27,6 +28,7 @@ export function VsBadge() {
 export function MatchupBoard({ view, signedIn, expired, onVote, onNeedAuth }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<string | null>(null); // one preview at a time
 
   const finalized = view.status === 'finalized';
   const voted = view.my_vote !== null;
@@ -40,7 +42,7 @@ export function MatchupBoard({ view, signedIn, expired, onVote, onNeedAuth }: Pr
 
   async function vote(songId: string) {
     if (!signedIn) { onNeedAuth(); return; }
-    setBusy(songId); setError(null);
+    setBusy(songId); setError(null); setPreviewing(null);
     try { await onVote(songId); }
     catch (e) { setError(describeError(e)); }
     finally { setBusy(null); }
@@ -55,6 +57,7 @@ export function MatchupBoard({ view, signedIn, expired, onVote, onNeedAuth }: Pr
         hasVotes={split.hasVotes} isMine={view.my_vote === song.id}
         outcome={finalized ? (view.winner_song_id === song.id ? 'advances' : 'eliminated') : null}
         busy={busy === song.id} disabled={busy !== null} lockedLabel={lockedLabel}
+        previewing={previewing === song.id} onPreview={() => setPreviewing((p) => { if (p !== song.id) track('listen', { path: '/', song: song.id }); return p === song.id ? null : song.id; })}
         onVote={() => vote(song.id)} />
     );
   };

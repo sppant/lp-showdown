@@ -1,7 +1,7 @@
 import type { HomeData, MatchupView, Song, TournamentInfo } from '@/lib/types';
 
-export const songA: Song = { id: 'a', slug: 'met-09-breaking-the-habit', title: 'Breaking the Habit', featuring: null, album: 'Meteora', release_year: 2003, artwork_url: null, track_number: 9 };
-export const songB: Song = { id: 'b', slug: 'ats-08-waiting-for-the-end', title: 'Waiting for the End', featuring: null, album: 'A Thousand Suns', release_year: 2010, artwork_url: null, track_number: 8 };
+export const songA: Song = { id: 'a', slug: 'met-09-breaking-the-habit', title: 'Breaking the Habit', featuring: null, album: 'Meteora', release_year: 2003, artwork_url: null, track_number: 9, youtube_id: 'abcdefghijk', preview_start: 62 };
+export const songB: Song = { id: 'b', slug: 'ats-08-waiting-for-the-end', title: 'Waiting for the End', featuring: null, album: 'A Thousand Suns', release_year: 2010, artwork_url: null, track_number: 8, youtube_id: null, preview_start: null };
 
 export const tournament: TournamentInfo = {
   id: 't', name: 'LP Showdown', status: 'active', started_at: '2026-12-01T05:00:00Z', completed_at: null,

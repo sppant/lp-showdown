@@ -7,6 +7,10 @@ export interface Song {
   release_year: number;
   artwork_url: string | null;
   track_number: number;
+  /** Official YouTube video used for the thumbnail and the audio preview. */
+  youtube_id: string | null;
+  /** Second at which the preview starts (around the first chorus). */
+  preview_start: number | null;
 }
 
 export type MatchupStatus = 'scheduled' | 'open' | 'finalized' | 'bye';
@@ -152,4 +156,28 @@ export interface SongImport {
   is_interlude?: boolean;
   is_active?: boolean;
   artwork_url?: string | null;
+  youtube_id?: string | null;
+  preview_start?: number | null;
+}
+
+export interface AudienceData {
+  countries: { country: string; votes: number }[];
+  unknown_votes: number;
+  total_votes: number;
+}
+
+export interface AnalyticsData {
+  days: number;
+  server_now: string;
+  online_now: number;
+  first_event_at: string | null;
+  series: { day: string; pageviews: number; visitors: number; votes: number; listens: number }[];
+  countries: { country: string; visitors: number; pageviews: number; votes: number }[];
+  hours: { hour: number; n: number }[];
+  devices: { name: string; n: number }[];
+  browsers: { name: string; n: number }[];
+  referrers: { name: string; n: number }[];
+  pages: { name: string; n: number }[];
+  previews: { title: string; album: string; n: number }[];
+  funnel: { visited: number; listened: number; signin_started: number; signed_in: number; voted: number };
 }
