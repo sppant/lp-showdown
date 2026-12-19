@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { getAudience, getStats } from '@/lib/api';
 import { CountryList } from '@/components/CountryList';
 import { PulsePanel } from '@/components/PulsePanel';
+import { albumStanding } from '@/lib/albums';
 import { useAsync } from '@/lib/useAsync';
 import { splitPercent } from '@/lib/percent';
 import type { Highlight } from '@/lib/types';
@@ -37,6 +38,7 @@ export default function Statistics() {
   const { data, error, loading, reload } = useAsync(() => (configured ? getStats() : Promise.reject(new Error('NOT_CONFIGURED'))), [configured]);
   const audience = useAsync(() => (configured ? getAudience() : Promise.resolve(null)), [configured]).data;
   const albums = data?.albums ?? [];
+  const standing = albumStanding(albums);
   const maxEntered = Math.max(1, ...albums.map((a) => a.entered));
   return (
     <>
@@ -85,15 +87,23 @@ export default function Statistics() {
               <div>
                 <h2 className="display text-4xl sm:text-5xl">Album survival</h2>
                 <p className="mt-2 max-w-xl text-bone-dim">
-                  {data.best_album && data.best_album.alive > 0
-                    ? <>Most successful so far: <strong className="text-white">{data.best_album.album}</strong> with {data.best_album.alive} surviving {data.best_album.alive === 1 ? 'song' : 'songs'}.</>
-                    : 'Songs still in the running, by album.'}
+                  {standing.leaders.length === 0
+                    ? 'Nobody has been eliminated yet, so every song is still alive. Standings appear after the first result.'
+                    : !standing.tied
+                      ? <>Most songs still alive: <strong className="text-white">{standing.leaders[0].album}</strong> with {standing.top}.</>
+                      : standing.leaders.length <= 3
+                        ? <>Tied for the most songs still alive ({standing.top} each): {standing.leaders.map((a, i) => (
+                            <span key={a.album}>{i > 0 && (i === standing.leaders.length - 1 ? ' and ' : ', ')}<strong className="text-white">{a.album}</strong></span>
+                          ))}.</>
+                        : <>{standing.leaders.length} albums are tied for the most songs still alive ({standing.top} each).</>}
+                  {' '}<span className="text-bone-mute">Ties are not broken: albums with the same count share the lead.</span>
                 </p>
                 <ul className="mt-6 space-y-4" data-testid="album-bars">
-                  {albums.map((a) => (
+                  {standing.sorted.map((a) => (
                     <li key={a.album}>
                       <div className="flex items-baseline justify-between gap-4">
-                        <span className="font-semibold">{a.album} <span className="text-bone-mute">· {a.release_year}</span></span>
+                        <span className="font-semibold">{a.album} <span className="text-bone-mute">· {a.release_year}</span>
+                          {standing.leaders.includes(a) && <span data-testid="album-lead" className="label ml-3 border border-white/25 px-1.5 py-0.5 text-bone">{standing.tied ? 'Tied lead' : 'Leads'}</span>}</span>
                         <span className="font-mono text-sm text-bone-dim">{a.alive} / {a.entered} alive · {a.wins} {a.wins === 1 ? 'win' : 'wins'}</span>
                       </div>
                       <div className="mt-2 h-3 bg-white/10" style={{ width: `${(a.entered / maxEntered) * 100}%` }} aria-hidden>

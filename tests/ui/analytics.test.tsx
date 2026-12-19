@@ -122,3 +122,38 @@ describe('public community pulse', () => {
     expect(screen.queryByTestId('pulse')).toBeNull();
   });
 });
+
+describe('album survival headline', () => {
+  const base = { tournament: { id: 't', name: 'T', status: 'active', total_matchups: 83, completed_matchups: 4 }, total_votes: 5, completed_matchups: 4, songs: 84, songs_alive: 80, stage: 'Round of 84' };
+  const alb = (album: string, release_year: number, entered: number, alive: number, wins = 0) => ({ album, release_year, entered, alive, wins });
+  const show = async (albums: ReturnType<typeof alb>[]) => {
+    api.getStats.mockResolvedValue({ ...base, albums, best_album: albums[0] });
+    api.getAudience.mockResolvedValue(null);
+    render(<MemoryRouter><Statistics /></MemoryRouter>);
+    await screen.findByTestId('album-bars');
+  };
+
+  it('says "tied" and marks every tied album, instead of crowning one', async () => {
+    await show([alb('Hybrid Theory', 2000, 11, 11, 2), alb('Meteora', 2003, 11, 11, 1), alb('Living Things', 2012, 11, 10)]);
+    expect(screen.getByText(/tied for the most songs still alive \(11 each\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/most successful/i)).toBeNull();
+    expect(screen.getAllByTestId('album-lead').map((n) => n.textContent)).toEqual(['Tied lead', 'Tied lead']);
+  });
+
+  it('names one leader when there is no tie', async () => {
+    await show([alb('Hybrid Theory', 2000, 11, 11), alb('Meteora', 2003, 11, 10)]);
+    expect(screen.getByText(/most songs still alive:/i)).toHaveTextContent('Hybrid Theory');
+    expect(screen.getAllByTestId('album-lead').map((n) => n.textContent)).toEqual(['Leads']);
+  });
+
+  it('declares no leader before the first elimination', async () => {
+    await show([alb('Hybrid Theory', 2000, 11, 11), alb('Meteora', 2003, 17, 17)]);
+    expect(screen.getByText(/nobody has been eliminated yet/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('album-lead')).toBeNull();
+  });
+
+  it('collapses a many-way tie into a count instead of listing every album', async () => {
+    await show([alb('A', 2000, 10, 9), alb('B', 2003, 10, 9), alb('C', 2007, 10, 9), alb('D', 2010, 10, 9), alb('E', 2012, 10, 8)]);
+    expect(screen.getByText(/4 albums are tied for the most songs still alive \(9 each\)/i)).toBeInTheDocument();
+  });
+});
