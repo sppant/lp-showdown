@@ -5,7 +5,6 @@ import { countryName, flag } from '@/lib/geo';
 import { splitPercent } from '@/lib/percent';
 import { describeError } from '@/lib/errors';
 import { ChampionCard } from './Champion';
-import { TopTenCard } from './TopTen';
 import type { ChampionBoard, MatchupCountries, MatchupView, PredictionStats, PulseData } from '@/lib/types';
 
 /** Small "fans here now" pill. Quiet on failure: it is decoration, never a blocker. */
@@ -38,7 +37,7 @@ function Card({ title, children, testId }: { title: string; children: React.Reac
 }
 
 /** Right-hand column: your pick, and yesterday's reveal with where the votes came from. */
-export function HomeSide({ cur, previous, pred, champion, onPickChampion, onTopTen }: { cur: MatchupView | null; previous: MatchupView | null; pred: PredictionStats | null; champion: ChampionBoard | null; onPickChampion: () => void; onTopTen: () => void }) {
+export function HomeSide({ cur, previous, pred, champion, onPickChampion }: { cur: MatchupView | null; previous: MatchupView | null; pred: PredictionStats | null; champion: ChampionBoard | null; onPickChampion: () => void }) {
   const mine = cur?.my_vote ? (cur.my_vote === 'a' ? cur.song_a : cur.song_b) : null;
   const [countries, setCountries] = useState<MatchupCountries | null>(null);
   const prevId = previous?.id;
@@ -63,7 +62,6 @@ export function HomeSide({ cur, previous, pred, champion, onPickChampion, onTopT
       )}
       <GuessCard cur={cur} previous={previous} pred={pred} />
       <ChampionCard board={champion} onOpen={onPickChampion} />
-      <TopTenCard onOpen={onTopTen} />
       {previous && previous.winner_song_id && (() => {
         const aWon = previous.winner_song_id === previous.song_a.id;
         const w = aWon ? previous.song_a : previous.song_b;
