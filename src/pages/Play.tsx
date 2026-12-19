@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
-import { SHEETS, drawObstacleArt, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
-import { burst, drawParticles, dust, updateParticles, type Particle } from '@/lib/fx';
-import { GROUND, H, MEMBERS, PLAYER_X, W, createGame, jump, speedFor, step, type Game, type Member, type Obstacle } from '@/lib/game';
+import { SHEETS, drawDeckBlock, drawObstacleArt, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
+import { burst, drawParticles, dust, ring, updateParticles, type Particle } from '@/lib/fx';
+import { CLOSE_BONUS, GROUND, H, MEMBERS, PLAYER_X, W, createGame, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Platform } from '@/lib/game';
 
 const PX = 2;   // one sprite pixel is 2 world units
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
@@ -25,7 +25,7 @@ function Sprite({ member, size = 3 }: { member: Member; size?: number }) {
 }
 
 function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, t: number) {
-  const x = Math.round(o.x), y = GROUND - o.h, w = o.w, h = o.h;
+  const x = Math.round(o.x), y = o.base - o.h, w = o.w, h = o.h;
   if (drawObstacleArt(ctx, o.kind, x, y, w, h)) return;     // painted art when loaded; the drawn version below is the fallback
   const led = Math.floor(t * 3) % 2 === 0 ? '#ff4a3d' : '#a01c1c';
   const amp = (ax: number, aw: number) => {
@@ -66,11 +66,60 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, t: number) {
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 }
 
+/** Scaffolding under a platform: posts and cross braces, tied to the platform so they move with it. */
+function drawScaffold(ctx: CanvasRenderingContext2D, x: number, w: number, y0: number, y1: number, dist: number) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y0, w, y1 - y0); ctx.clip();
+  const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, '#1d1a23'); g.addColorStop(1, '#0c0a10');
+  ctx.fillStyle = g; ctx.fillRect(x, y0, w, y1 - y0);
+  ctx.strokeStyle = '#34303d'; ctx.lineWidth = 2; ctx.fillStyle = '#34303d';
+  const bay = 36, first = Math.floor((x + dist) / bay) * bay - dist;
+  for (let px = first; px < x + w + bay; px += bay) {
+    ctx.fillRect(Math.round(px), y0, 3, y1 - y0);
+    for (let yy = y0; yy < y1; yy += bay) {
+      ctx.beginPath(); ctx.moveTo(px, yy); ctx.lineTo(px + bay, yy + bay); ctx.moveTo(px + bay, yy); ctx.lineTo(px, yy + bay); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** One platform. `top` is where the runner's feet stand; the painted deck's lit edge is a little above that. */
+function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, dist: number, bottom: number) {
+  const x = Math.round(p.x), w = Math.round(p.w), vtop = p.top - 10;
+  if (x > W + 20 || x + w < -20) return;
+  if (p.kind === 'deck') {
+    if (!drawDeckBlock(ctx, x, w, p.top, dist)) { ctx.fillStyle = '#6b4a36'; ctx.fillRect(x, vtop, w, 20); }
+    drawScaffold(ctx, x, w, p.top + 66, bottom, dist);
+  } else if (p.kind === 'truss') {
+    drawScaffold(ctx, x, w, vtop, bottom, dist);
+    ctx.fillStyle = '#2a2d37'; ctx.fillRect(x, vtop, w, 20);
+    ctx.fillStyle = '#a3a9b8'; ctx.fillRect(x, vtop, w, 3);                       // lit top edge
+    ctx.fillStyle = '#1a1c23'; ctx.fillRect(x, vtop + 17, w, 3);
+    ctx.fillStyle = '#4a4f5e';
+    for (let gx = Math.floor((x + dist) / 8) * 8 - dist; gx < x + w; gx += 8) if (gx >= x - 8) ctx.fillRect(Math.max(x, Math.round(gx)), vtop + 6, Math.min(5, x + w - Math.round(gx)), 8);   // grating
+    ctx.fillStyle = '#d62828'; ctx.fillRect(x, vtop + 3, 2, 14);
+  } else {
+    drawScaffold(ctx, x, w, vtop + 50, bottom, dist);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, vtop, w, 50); ctx.clip();
+    ctx.fillStyle = '#1c1b22'; ctx.fillRect(x, vtop, w, 50);
+    ctx.fillStyle = '#3d3c47'; ctx.fillRect(x, vtop, w, 6);                        // the slab you run on
+    ctx.fillStyle = '#d62828'; ctx.fillRect(x, vtop, w, 2);
+    for (let cx = Math.floor((x + dist) / 26) * 26 - dist; cx < x + w; cx += 26) {   // speaker cabinets below it
+      ctx.fillStyle = '#26252e'; ctx.fillRect(Math.round(cx) + 1, vtop + 9, 24, 38);
+      ctx.fillStyle = '#0d0c11'; ctx.beginPath(); ctx.arc(Math.round(cx) + 13, vtop + 28, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3a3945'; ctx.beginPath(); ctx.arc(Math.round(cx) + 13, vtop + 28, 3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(255,236,210,0.5)'; ctx.fillRect(x, vtop, w, 1);              // a crisp edge so the surface always reads
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x, vtop, 1, bottom - vtop);
+}
+
 /** Back to front: wall of amps, lighting truss with swinging beams, nearer amp stacks, haze, floor. */
-function drawBackground(ctx: CanvasRenderingContext2D, g: Game) {
+function drawBackground(ctx: CanvasRenderingContext2D, g: Game, top: number) {
   const t = g.time, d = g.dist;
-  ctx.fillStyle = '#0b0b0c'; ctx.fillRect(0, 0, W, H);
-  if (stageReady()) { drawStage(ctx, d, W, H); return; }       // painted stage; the drawn one below is the fallback while it loads
+  ctx.fillStyle = '#0b0b0c'; ctx.fillRect(0, -top, W, H + top);
+  if (stageReady()) { drawStage(ctx, d, W, H, top); return; }       // painted stage; the drawn one below is the fallback while it loads
   const glow = ctx.createLinearGradient(0, 0, 0, GROUND); glow.addColorStop(0, 'rgba(214,40,40,0.06)'); glow.addColorStop(1, 'rgba(214,40,40,0.30)');
   ctx.fillStyle = glow; ctx.fillRect(0, 0, W, GROUND);
 
@@ -113,12 +162,22 @@ function drawBackground(ctx: CanvasRenderingContext2D, g: Game) {
   ctx.fillStyle = '#121216'; ctx.fillRect(0, GROUND + 18, W, 2); ctx.fillRect(0, GROUND + 32, W, 2);
 }
 
-interface Scene { fx: Particle[]; shake: number; wasOnGround: boolean; dustT: number }
+interface Pop { x: number; y: number; text: string; life: number }
+interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number }
 
-function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene) {
+/** A phone held upright gets a narrower, taller view, so the runner and the gear are drawn bigger. */
+interface View { w: number; h: number; top: number }
+const FULL: View = { w: W, h: H, top: 0 };
+const COMPACT: View = { w: 270, h: 256, top: 36 };
+const POP_LIFE = 0.9;
+
+function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top: number) {
   ctx.save();
   if (s.shake > 0) ctx.translate(Math.round((Math.random() - 0.5) * s.shake * 14), Math.round((Math.random() - 0.5) * s.shake * 10));
-  drawBackground(ctx, g);
+  ctx.translate(0, top);
+  drawBackground(ctx, g, top);
+  ctx.translate(0, -Math.round(g.cam * 2) / 2);          // from here on, everything is in the world that the view follows
+  for (const p of g.platforms) drawPlatform(ctx, p, g.dist, H + 60);
   for (const o of g.obstacles) if (o.x < W + 10) drawObstacle(ctx, o, g.time);
 
   // Speed streaks once you are fast.
@@ -129,8 +188,11 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene) {
   }
 
   if (!g.over) {
-    const lift = GROUND - g.y;
-    const sw = Math.max(6, 13 - lift / 8); ctx.fillStyle = `rgba(70,32,12,${Math.max(0.12, 0.38 - lift / 260)})`; ctx.beginPath(); ctx.ellipse(PLAYER_X - 2, GROUND + 2, sw, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+    const floor = floorAt(g);
+    if (floor !== null) {                                   // a shadow only where there is something to land on
+      const lift = floor - g.y;
+      const sw = Math.max(6, 13 - lift / 8); ctx.fillStyle = `rgba(70,32,12,${Math.max(0.12, 0.38 - lift / 260)})`; ctx.beginPath(); ctx.ellipse(PLAYER_X - 2, floor + 2, sw, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+    }
     const sheet = SHEETS[m.id];
     const painted = sheet && drawSheetFrame(ctx, sheet, !g.onGround ? sheet.jumpFrame : Math.floor(g.dist / 7) % sheet.runFrames, PLAYER_X, g.y + 1, sheet.heightUnits);
     if (!painted) {
@@ -139,6 +201,14 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene) {
     }
   }
   drawParticles(ctx, s.fx);
+  // Floating bonus text, e.g. "Close! +5".
+  ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.font = "11px Anton, Impact, 'Arial Narrow Bold', sans-serif";
+  for (const p of s.pops) {
+    ctx.globalAlpha = Math.max(0, 1 - p.life / POP_LIFE);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(20,10,20,0.85)'; ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = '#ffd23f'; ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'start';
   ctx.restore();
 }
 
@@ -153,7 +223,7 @@ export default function Play() {
   const [copied, setCopied] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game>(createGame());
-  const scene = useRef<Scene>({ fx: [], shake: 0, wasOnGround: true, dustT: 0 });
+  const scene = useRef<Scene>({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0 });
   const overAt = useRef(0);
 
   useEffect(() => { if (auth.gameBest && auth.gameBest > best) setBest(auth.gameBest); }, [auth.gameBest]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -162,22 +232,30 @@ export default function Play() {
   // and the pixel-art scenery keeps hard edges.
   const scale = useRef(3);
   const [px, setPx] = useState(3);
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 639px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 639px)'); if (!mq) return;
+    const on = () => setCompact(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+  const view = compact ? COMPACT : FULL;
   const draw = useCallback(() => {
     const ctx = canvasRef.current?.getContext('2d'); if (!ctx) return;
     ctx.setTransform(scale.current, 0, 0, scale.current, 0, 0); ctx.imageSmoothingEnabled = false;
-    render(ctx, game.current, member, scene.current);
-  }, [member]);
+    render(ctx, game.current, member, scene.current, view.top);
+  }, [member, view.top]);
   useEffect(() => {
     if (phase === 'pick') return;
     const c = canvasRef.current; if (!c) return;
-    const fit = () => { const s = Math.max(2, Math.min(6, Math.ceil(((c.clientWidth || W) * (window.devicePixelRatio || 1)) / W))); scale.current = s; setPx(s); };
+    const fit = () => { const s = Math.max(2, Math.min(6, Math.ceil(((c.clientWidth || view.w) * (window.devicePixelRatio || 1)) / view.w))); scale.current = s; setPx(s); };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(fit); ro.observe(c);
     return () => ro.disconnect();
-  }, [phase]);
+  }, [phase, view.w]);
   useEffect(() => { draw(); }, [px, draw]);
-  const resetScene = () => { scene.current = { fx: [], shake: 0, wasOnGround: true, dustT: 0 }; };
+  const resetScene = () => { scene.current = { fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0 }; };
   const begin = useCallback(() => { game.current = createGame(); resetScene(); setScore(0); setCopied(false); setPhase('play'); }, []);
   const choose = (m: Member) => { setMember(m); game.current = createGame(); resetScene(); setScore(0); setPhase('ready'); };
 
@@ -199,13 +277,20 @@ export default function Play() {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       step(g, dt);
       // Dust: a puff on every landing and a trail while running.
-      if (g.onGround && !s.wasOnGround) dust(s.fx, PLAYER_X - 4, GROUND, 7);
+      if (g.onGround && !s.wasOnGround) dust(s.fx, PLAYER_X - 4, g.y, 7);
       s.wasOnGround = g.onGround;
-      s.dustT += dt; if (g.onGround && s.dustT > 0.11) { s.dustT = 0; dust(s.fx, PLAYER_X - 8, GROUND, 1); }
+      s.dustT += dt; if (g.onGround && s.dustT > 0.11) { s.dustT = 0; dust(s.fx, PLAYER_X - 8, g.y, 1); }
+      for (const e of g.events.splice(0)) {
+        if (e.kind === 'jump') dust(s.fx, PLAYER_X - 4, g.y, 4);
+        else if (e.kind === 'air') { ring(s.fx, PLAYER_X, g.y - 18); navigator.vibrate?.(8); }
+        else { s.pops.push({ x: PLAYER_X + 30, y: Math.max(16, e.y - 54), text: `Close! +${CLOSE_BONUS}`, life: 0 }); navigator.vibrate?.(12); }
+      }
+      for (const p of s.pops) { p.life += dt; p.y -= 18 * dt; }
+      s.pops = s.pops.filter((p) => p.life < POP_LIFE);
       updateParticles(s.fx, dt);
       setScore((v) => (v === g.score ? v : g.score));
       if (g.over) {
-        burst(s.fx, PLAYER_X, g.y - 18); s.shake = 1;
+        burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1;
         overAt.current = now; setPhase('over');
         navigator.vibrate?.(25);
         if (g.score > best) { setBest(g.score); Promise.resolve().then(() => auth.saveGameBest(g.score)).catch(() => undefined); }
@@ -226,8 +311,10 @@ export default function Play() {
     const tick = (now: number) => {
       const s = scene.current; const dt = Math.min(0.05, (now - last) / 1000); last = now;
       updateParticles(s.fx, dt); s.shake = Math.max(0, s.shake - dt * 3.5);
+      for (const p of s.pops) { p.life += dt; p.y -= 18 * dt; }
+      s.pops = s.pops.filter((p) => p.life < POP_LIFE);
       draw();
-      if (s.fx.length > 0 || s.shake > 0) raf = requestAnimationFrame(tick);
+      if (s.fx.length > 0 || s.pops.length > 0 || s.shake > 0) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
@@ -240,15 +327,25 @@ export default function Play() {
   }, [phase, begin]);
 
   useEffect(() => {
+    const isJumpKey = (e: KeyboardEvent) => e.key === ' ' || e.key === 'ArrowUp' || e.key.toLowerCase() === 'w';
     const onKey = (e: KeyboardEvent) => {
+      if (phase === 'pick' || e.metaKey || e.ctrlKey || e.altKey) return;       // only while a game is on screen, and never steal shortcuts
+      // These keys scroll the page. Stop that for every press, including the repeats sent while a key is held for a high jump.
+      if (isJumpKey(e) || e.key === 'ArrowDown') e.preventDefault();
       if (e.repeat) return;
-      if (e.key === ' ' || e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') {
-        e.preventDefault();
+      if (isJumpKey(e)) {
         if (phase === 'over') { if (performance.now() - overAt.current > 400) begin(); } else tap();
       } else if (e.key === 'Enter' && phase === 'over' && performance.now() - overAt.current > 400) { e.preventDefault(); begin(); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onKeyUp = (e: KeyboardEvent) => { if (isJumpKey(e)) release(game.current); };
+    // Letting go anywhere ends the hold, even if a finger slides off the stage.
+    const onUp = () => release(game.current);
+    window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp); window.addEventListener('blur', onUp);
+    return () => {
+      window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp); window.removeEventListener('blur', onUp);
+    };
   }, [tap, phase, begin]);
 
   async function copy() {
@@ -262,7 +359,7 @@ export default function Play() {
         <>
           <p className="label text-blood-bright">Mini game · one tap</p>
           <h1 className="display mt-2 text-5xl sm:text-7xl">Stage Hop</h1>
-          <p className="mt-3 max-w-xl text-bone-dim">Pick a member and run the stage. Tap anywhere to jump over the gear. How far can you get?</p>
+          <p className="mt-3 max-w-xl text-bone-dim">Pick a member and run the rooftops of the stage. Tap anywhere to jump over the gear, across the gaps and up onto higher platforms. How far can you get?</p>
         </>
       ) : <h1 className="display text-4xl sm:text-5xl">Stage Hop</h1>}
 
@@ -282,17 +379,23 @@ export default function Play() {
         </div>
       ) : (
         <div className="mt-4 flex flex-col items-center gap-4" data-testid="stage">
-          <div className="relative w-full max-w-xl select-none border border-white/15" style={{ touchAction: 'none', aspectRatio: `${W} / ${H}` }}
+          <div className="relative -mx-4 w-[calc(100%+2rem)] max-w-none select-none border-y border-white/15 sm:mx-0 sm:w-full sm:max-w-xl sm:border" style={{ touchAction: 'none', aspectRatio: `${view.w} / ${view.h}` }}
             onPointerDown={(e) => { e.preventDefault(); tap(); }}>
-            <canvas ref={canvasRef} width={W * px} height={H * px} className="block h-full w-full" role="img" aria-label={`Stage Hop as ${member.name}`} />
+            <canvas ref={canvasRef} width={view.w * px} height={view.h * px} className="block h-full w-full" role="img" aria-label={`Stage Hop as ${member.name}`} />
             <div className="pointer-events-none absolute left-3 top-3 flex items-baseline gap-2" style={{ textShadow: '0 2px 0 rgba(20,10,20,0.75), 0 0 10px rgba(20,10,20,0.5)' }} aria-live="polite">
               <span className="display text-4xl sm:text-5xl" data-testid="score">{score}</span><span className="label">m</span>
             </div>
-            {phase === 'ready' && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center label text-bone" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)' }}>Tap to run and jump</p>}
+            {phase === 'ready' && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)' }}>
+                <p className="display animate-pulse text-2xl text-white">Tap to run and jump</p>
+                <p className="label mt-1 text-bone">Hold to jump higher · tap again in the air to jump twice</p>
+              </div>
+            )}
+            {phase === 'play' && score < 25 && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center label whitespace-nowrap text-white" style={{ textShadow: '0 1px 0 #000, 0 0 6px #000, 0 0 12px #000' }}>Hold = higher · air tap = 2nd jump</p>}
             {phase === 'over' && (
               <div className="absolute inset-0 grid place-items-center bg-black/60 p-3 text-center" onPointerDown={(e) => e.stopPropagation()} data-testid="game-over">
                 <div className="w-full max-w-[14rem]">
-                  <p className="label text-blood-bright">Tripped</p>
+                  <p className="label text-blood-bright">{game.current.cause === 'fall' ? 'Fell' : 'Tripped'}</p>
                   <p className="display mt-1 text-5xl sm:text-6xl">{score}<span className="label ml-2">m</span></p>
                   <p className="label mt-1">{score > 0 && score >= best ? 'New best' : `Best ${best}`}</p>
                   <button type="button" autoFocus onClick={begin} className="btn-red mt-4 w-full">Again</button>
@@ -305,7 +408,7 @@ export default function Play() {
             )}
           </div>
           <p className="flex items-center gap-3 text-sm text-bone-dim"><Sprite member={member} size={2} /><span><strong className="text-white">{member.name}</strong> · best {best} m</span></p>
-          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Everyone runs and jumps the same, so pick whoever you like.</p>
+          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres. Everyone runs and jumps the same, so pick whoever you like.</p>
         </div>
       )}
     </main>

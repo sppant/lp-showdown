@@ -53,7 +53,7 @@ export function stageReady(): boolean { return !!(layer(skyUrl) && layer(midUrl)
 
 export const DECK_TOP = 144;      // world y where the deck's lit top begins; the runner stands a little below it
 
-export function drawStage(ctx: CanvasRenderingContext2D, dist: number, worldW: number, worldH = 220) {
+export function drawStage(ctx: CanvasRenderingContext2D, dist: number, worldW: number, worldH = 220, top = 0) {
   const sky = layer(skyUrl), mid = layer(midUrl), deck = layer(deckUrl);
   if (!sky || !mid || !deck) return;
   // Each layer is mirrored end to end so it loops without a seam; nearer layers move faster.
@@ -66,14 +66,35 @@ export function drawStage(ctx: CanvasRenderingContext2D, dist: number, worldW: n
     }
   };
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  tile(sky, 0, worldH, dist * 0.04);
+  tile(sky, -top, worldH + top, dist * 0.04);      // extra sky above the stage on tall phone screens
   tile(mid, 52, 100, dist * 0.3);
   const mist = ctx.createLinearGradient(0, 100, 0, DECK_TOP + 6);               // the structures melt into mist at their base
   mist.addColorStop(0, 'rgba(255,226,205,0)'); mist.addColorStop(1, 'rgba(255,222,200,0.62)');
   ctx.fillStyle = mist; ctx.fillRect(0, 100, worldW, DECK_TOP + 6 - 100);
-  tile(deck, DECK_TOP, worldH - DECK_TOP, dist * 0.9);
   ctx.imageSmoothingEnabled = false;
+  // Below the platforms is the dark space under the stage, so a gap looks like a drop.
+  const y0 = DECK_TOP - 28, pit = ctx.createLinearGradient(0, y0, 0, worldH + 40);
+  pit.addColorStop(0, 'rgba(22,10,16,0)'); pit.addColorStop(0.2, 'rgba(22,10,16,0.5)'); pit.addColorStop(0.42, 'rgba(14,7,12,0.93)'); pit.addColorStop(1, 'rgba(8,4,8,1)');
+  ctx.fillStyle = pit; ctx.fillRect(0, y0, worldW, worldH + 80 - y0);
 }
+
+/** Painted deck for one platform, anchored to the platform so its texture moves with it. `top` is the surface the runner stands on. */
+export function drawDeckBlock(ctx: CanvasRenderingContext2D, x: number, w: number, top: number, dist: number): boolean {
+  const deck = layer(deckUrl); if (!deck) return false;
+  const dy = top - (GROUND_REF - DECK_TOP), dh = 76, dw = Math.ceil((deck.naturalWidth / deck.naturalHeight) * dh);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(Math.round(x), dy, Math.round(w), dh); ctx.clip();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  const u0 = Math.floor((x + dist) / dw), u1 = Math.ceil((x + w + dist) / dw);
+  for (let i = u0; i <= u1; i++) {
+    const sx = Math.floor(i * dw - dist);
+    if (((i % 2) + 2) % 2 === 0) ctx.drawImage(deck, sx, dy, dw + 1, dh);
+    else { ctx.save(); ctx.translate(sx + dw + 1, 0); ctx.scale(-1, 1); ctx.drawImage(deck, 0, dy, dw + 1, dh); ctx.restore(); }
+  }
+  ctx.restore();
+  return true;
+}
+const GROUND_REF = 154;      // where the runner's feet sit when the deck art's top is at DECK_TOP
 
 /** Painted hazards: one strip, [x, y, w, h] of each in image pixels. They are drawn at the hitbox size. */
 const OBSTACLES: Record<string, [number, number, number, number]> = {

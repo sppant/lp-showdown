@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
@@ -36,5 +36,33 @@ describe('Stage Hop page', () => {
     renderIt();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Play as Colin' }));
     expect(screen.getByText(/everyone runs and jumps the same/i)).toBeInTheDocument();
+    expect(screen.getByText(/hold for a high jump/i)).toBeInTheDocument();
+    expect(screen.getByText(/tap again in the air for a second jump/i)).toBeInTheDocument();
+  });
+
+  it('tells you on the ready screen how to jump higher and jump twice', async () => {
+    renderIt();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play as Mike' }));
+    expect(screen.getByText(/tap to run and jump/i)).toBeInTheDocument();
+    expect(screen.getByText(/hold to jump higher/i)).toBeInTheDocument();
+  });
+
+  it('does not scroll the page with the game keys, including while a key is held down', async () => {
+    renderIt();
+    // On the member picker nothing is taken over, so the page scrolls as usual.
+    expect(fireEvent.keyDown(window, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: ' ' })).toBe(true);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play as Mike' }));
+    // On the stage: a first press, the repeats a held key sends, and the down arrow are all kept from scrolling.
+    for (const key of [' ', 'ArrowUp', 'w', 'ArrowDown']) {
+      expect(fireEvent.keyDown(window, { key })).toBe(false);
+      expect(fireEvent.keyDown(window, { key, repeat: true })).toBe(false);
+      fireEvent.keyUp(window, { key });
+    }
+    // Browser shortcuts are left alone.
+    expect(fireEvent.keyDown(window, { key: 'w', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'ArrowDown', ctrlKey: true })).toBe(true);
+    // Other keys are left alone too.
+    expect(fireEvent.keyDown(window, { key: 'PageDown' })).toBe(true);
   });
 });

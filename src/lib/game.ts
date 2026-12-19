@@ -1,10 +1,10 @@
 /**
- * "Stage Hop": your member runs along the stage on their own and one tap makes them jump over the gear.
- * Pure logic, no drawing. Everyone runs and jumps exactly the same.
+ * "Stage Hop": your member runs along rooftop-style platforms on their own. One tap jumps: over gear, across gaps,
+ * up onto higher platforms and down onto lower ones. Pure logic, no drawing. Everyone runs and jumps exactly the same.
  */
 export const W = 300;
 export const H = 220;
-export const GROUND = 154;            // y of the floor (feet)
+export const GROUND = 154;            // y of the first platform's surface (feet)
 export const PLAYER_X = 64;
 export const GRAVITY = 1500;
 export const JUMP_V = 520;
@@ -12,18 +12,42 @@ export const AIR_TIME = (2 * JUMP_V) / GRAVITY;           // about 0.69 s
 export const APEX = (JUMP_V * JUMP_V) / (2 * GRAVITY);    // about 90 units
 export const HIT_HALF_W = 6;          // the hitbox is smaller than the drawing, so near-misses are forgiven
 export const HIT_H = 34;
+export const FOOT_HALF_W = 7;         // your feet are a little wider, so you can land on the very edge of a platform
+export const LEDGE_STEP = 8;          // a platform lip this much higher than your feet is climbed instead of hit
+export const DEATH_Y = 250;           // feet this low means you fell down a gap
+export const TOP_MIN = 104;           // the highest and lowest platform surfaces
+export const TOP_MAX = 176;
 export const BUFFER = 0.12;           // a tap just before landing still jumps
-export const COYOTE = 0.08;           // a tap just after running off... the floor still jumps
+export const COYOTE = 0.08;           // a tap just after running off an edge still jumps
 export const UNITS_PER_POINT = 12;
+export const MIN_JUMP_V = 330;        // a quick tap is a hop this strong; holding the tap carries on up to JUMP_V
+export const AIR_JUMP_V = 400;        // the second jump, in the air
+export const AIR_JUMPS = 1;
+export const AIR_BUFFER = 0.2;        // a tap in the air waits this long for the second jump to become available
+export const RISE_LIMIT = 120;        // a second jump waits until you are near the top or falling, so a nervous double tap is not wasted
+export const CEILING = 52;            // the highest your feet may climb above the camera's view (y), so your head stays on screen
+export const CLOSE_GAP = 7;           // clearing gear by less than this many units is a close call
+export const CLOSE_BONUS = 5;
+export const CAM_FOLLOW = 0.8;        // how much the view follows the platform height you are on
 
 export type ObstacleKind = 'amp' | 'amps' | 'monitor' | 'stack' | 'cable';
-export interface Obstacle { x: number; w: number; h: number; kind: ObstacleKind }
+/** base = the surface it stands on. gap = the closest your feet came above its top; passed = it is behind you now. */
+export interface Obstacle { x: number; w: number; h: number; kind: ObstacleKind; base: number; gap?: number; passed?: boolean }
+/** deck = the painted stage deck, truss = metal grating, roof = the top of an amp wall. Same physics, different look. */
+export type SurfaceKind = 'deck' | 'truss' | 'roof';
+export interface Platform { x: number; w: number; top: number; kind: SurfaceKind }
+/** Things that happened this step, for sound-free feedback in the page (dust, popups, buzz). The page empties the list. */
+export type GameEvent = { kind: 'jump' } | { kind: 'air' } | { kind: 'close'; y: number };
+export type OverCause = 'hit' | 'wall' | 'fall';
 export interface Game {
   y: number; vy: number; onGround: boolean;
-  buffer: number; coyote: number;
-  obstacles: Obstacle[];
-  dist: number; score: number; time: number; over: boolean;
-  nextX: number;
+  buffer: number; airTap: number; coyote: number;
+  holding: boolean; cuttable: boolean; airJumps: number;
+  platforms: Platform[]; obstacles: Obstacle[];
+  floorTop: number; cam: number;                   // the surface you last stood on, and how far the view has moved to follow it
+  dist: number; bonus: number; score: number; time: number; over: boolean; cause: OverCause | null;
+  nextX: number; lastTop: number;                  // where the generated world ends, and the surface height there
+  events: GameEvent[];
   rng: () => number;
 }
 
@@ -33,55 +57,168 @@ const SIZES: Record<ObstacleKind, { w: number; h: number }> = {
 
 export const speedFor = (time: number) => Math.min(150 + time * 4.5, 330);
 
+/** Seconds in the air for a full jump that ends dy units lower (positive) or higher (negative) than it started. */
+export const tAir = (dy: number) => (JUMP_V + Math.sqrt(Math.max(0, JUMP_V * JUMP_V + 2 * GRAVITY * dy))) / GRAVITY;
+
 export function createGame(rng: () => number = Math.random): Game {
-  const g: Game = { y: GROUND, vy: 0, onGround: true, buffer: 0, coyote: COYOTE, obstacles: [], dist: 0, score: 0, time: 0, over: false, nextX: W + 220, rng };
-  fill(g, speedFor(0));
+  const g: Game = {
+    y: GROUND, vy: 0, onGround: true, buffer: 0, airTap: 0, coyote: COYOTE, holding: false, cuttable: false, airJumps: AIR_JUMPS,
+    platforms: [{ x: -80, w: 560, top: GROUND, kind: 'deck' }], obstacles: [], floorTop: GROUND, cam: 0,
+    dist: 0, bonus: 0, score: 0, time: 0, over: false, cause: null, nextX: 480, lastTop: GROUND, events: [], rng,
+  };
+  fill(g);
   return g;
 }
 
-/** One tap = one jump. A tap just before landing is remembered for a moment. */
-export function jump(g: Game) { if (!g.over) g.buffer = BUFFER; }
+/**
+ * Press: one tap jumps. A tap just before landing is remembered for a moment.
+ * Hold it to jump higher, let go early for a quick hop. Tap again in the air for a second jump.
+ */
+export function jump(g: Game) { if (!g.over) { g.buffer = BUFFER; g.airTap = AIR_BUFFER; g.holding = true; } }
+/** Let go of the tap. Letting go while still rising cuts the jump short. */
+export function release(g: Game) { g.holding = false; }
 
-function fill(g: Game, speed: number) {
-  while (g.nextX < W + 120) {
-    const r = g.rng();
+const feetOver = (p: Platform) => PLAYER_X + FOOT_HALF_W > p.x && PLAYER_X - FOOT_HALF_W < p.x + p.w;
+
+/** The surface just below your feet (or under them), or null over a gap. */
+export function floorAt(g: Game): number | null {
+  let best: number | null = null;
+  for (const p of g.platforms) if (feetOver(p) && p.top >= g.y - 0.5 && (best === null || p.top < best)) best = p.top;
+  return best;
+}
+
+/** Seconds until you touch down if nothing changes; Infinity over a gap. */
+export function timeToLand(g: Game) {
+  const floor = floorAt(g);
+  if (floor === null) return Infinity;
+  const d = Math.max(0, floor - g.y);
+  return (-g.vy + Math.sqrt(g.vy * g.vy + 2 * GRAVITY * d)) / GRAVITY;
+}
+
+const emit = (g: Game, e: GameEvent) => { if (g.events.length < 40) g.events.push(e); };
+const clampTop = (v: number) => Math.round(Math.min(TOP_MAX, Math.max(TOP_MIN, v)));
+
+/**
+ * Builds the world ahead, one platform at a time. Every join between two platforms is one you can cross with a full jump:
+ * gaps are shorter than half of what a jump covers, a step up is never higher than a jump clears with room to spare, and
+ * every platform is long enough to land, react and get ready for its next edge.
+ * Distances use the speed you will be at when you arrive (never lower than now), so a later, faster run is never harder than planned.
+ */
+function fill(g: Game) {
+  while (g.nextX < W + 160) {
     const f = Math.min(g.time / 60, 1);
-    let kind: ObstacleKind;
-    if (r < 0.28) kind = 'amp';
-    else if (r < 0.46) kind = 'monitor';
-    else if (r < 0.6) kind = 'cable';
-    else if (r < 0.6 + 0.12 + 0.12 * f) kind = 'stack';
-    else kind = 'amps';
-    const { w, h } = SIZES[kind];
-    g.obstacles.push({ x: g.nextX, w, h, kind });
-    // Always enough room to land, react and jump again, and a little less as you get faster.
-    g.nextX += w + speed * AIR_TIME * 0.95 + 70 - f * 25 + g.rng() * 110;
+    const vLo = speedFor(g.time), vHi = speedFor(g.time + 3);
+    const prev = g.lastTop;
+    const r = g.rng();
+    let top: number;
+    if (r < 0.2) top = prev;
+    else if (r < 0.5) top = prev - (24 + g.rng() * 32);        // up 24 to 56
+    else if (r < 0.8) top = prev + (20 + g.rng() * 44);        // down 20 to 64
+    else top = prev + (g.rng() - 0.5) * 30;
+    top = clampTop(top);
+    let dy = top - prev;
+
+    let gap = 0;
+    const maxGap = vLo * tAir(dy) * 0.55;
+    if (g.rng() < 0.3 + 0.3 * f && maxGap >= 44) gap = 44 + g.rng() * (maxGap - 44);
+    // Platforms that join with no gap must differ in height, or there would be no visible edge at all.
+    if (gap === 0 && Math.abs(dy) < 14) { top = clampTop(prev > 140 ? prev - 30 : prev + 30); dy = top - prev; }
+
+    const arrive = Math.max(0, vHi * tAir(dy) - gap);            // how far in you can land after jumping from the edge
+    const lead = vHi * 0.3 + 34;                                  // room before the next edge, to get ready for it
+    const hasObs = g.time > 4 && g.rng() < 0.55;
+    let len: number, obsAt = 0, kind: ObstacleKind = 'amp';
+    if (hasObs) {
+      const r2 = g.rng();
+      if (r2 < 0.28) kind = 'amp'; else if (r2 < 0.46) kind = 'monitor'; else if (r2 < 0.6) kind = 'cable';
+      else if (r2 < 0.72 + 0.12 * f) kind = 'stack'; else kind = 'amps';
+      const { w } = SIZES[kind];
+      obsAt = arrive + vHi * 0.45 + 30 + g.rng() * 40;
+      len = obsAt + w + vHi * AIR_TIME * 0.6 + 40 + lead + g.rng() * 50;
+    } else {
+      len = arrive + 80 + lead + g.rng() * 120;
+    }
+    len = Math.max(120, Math.round(len));
+
+    const x = g.nextX + gap;
+    const rs = g.rng();
+    g.platforms.push({ x, w: len, top, kind: rs < 0.55 ? 'deck' : rs < 0.8 ? 'truss' : 'roof' });
+    if (hasObs) g.obstacles.push({ x: x + obsAt, w: SIZES[kind].w, h: SIZES[kind].h, kind, base: top });
+    g.nextX = x + len; g.lastTop = top;
   }
 }
+
+function die(g: Game, cause: OverCause) { g.over = true; g.cause = cause; }
 
 export function step(g: Game, dt: number) {
   if (g.over) return;
   g.time += dt;
   const speed = speedFor(g.time);
   g.dist += speed * dt;
-  g.score = Math.floor(g.dist / UNITS_PER_POINT);
+  g.score = Math.floor(g.dist / UNITS_PER_POINT) + g.bonus;
+  for (const p of g.platforms) p.x -= speed * dt;
   for (const o of g.obstacles) o.x -= speed * dt;
   g.nextX -= speed * dt;
-  fill(g, speed);
+  fill(g);
+  g.platforms = g.platforms.filter((p) => p.x + p.w > -60);
   g.obstacles = g.obstacles.filter((o) => o.x + o.w > -40);
 
   g.buffer = Math.max(0, g.buffer - dt);
+  g.airTap = Math.max(0, g.airTap - dt);
+  // Running off the end of a platform: you start to fall, with a moment left to jump anyway.
+  if (g.onGround && !g.platforms.some((p) => feetOver(p) && Math.abs(p.top - g.y) < 0.01)) { g.onGround = false; g.vy = 0; }
   g.coyote = g.onGround ? COYOTE : Math.max(0, g.coyote - dt);
-  if (g.buffer > 0 && (g.onGround || g.coyote > 0)) { g.vy = -JUMP_V; g.onGround = false; g.coyote = 0; g.buffer = 0; }
+  if (g.buffer > 0 && (g.onGround || g.coyote > 0)) {
+    g.vy = -JUMP_V; g.onGround = false; g.coyote = 0; g.buffer = 0; g.airTap = 0; g.cuttable = true;
+    emit(g, { kind: 'jump' });
+  } else if (g.airTap > 0 && !g.onGround && g.airJumps > 0 && g.vy > -RISE_LIMIT && timeToLand(g) > BUFFER && g.y - (g.cam + CEILING) > 12) {
+    // A second jump, as strong as there is headroom for. A tap right before landing is kept for a ground jump instead.
+    const v = Math.min(AIR_JUMP_V, Math.sqrt(2 * GRAVITY * (g.y - (g.cam + CEILING))));
+    g.vy = Math.min(g.vy, -v); g.airJumps -= 1; g.buffer = 0; g.airTap = 0; g.cuttable = false;
+    emit(g, { kind: 'air' });
+  }
+  // Let go early and the jump is cut short, down to a hop.
+  if (g.cuttable && !g.holding && g.vy < -MIN_JUMP_V) g.vy = -MIN_JUMP_V;
 
-  g.vy += GRAVITY * dt;
-  g.y += g.vy * dt;
-  if (g.y >= GROUND) { g.y = GROUND; g.vy = 0; g.onGround = true; }
+  if (!g.onGround) {
+    const prevY = g.y;
+    g.vy += GRAVITY * dt;
+    g.y += g.vy * dt;
+    if (g.vy >= 0) {
+      // Coming down: land on the highest surface you crossed this step.
+      let landed: Platform | null = null;
+      for (const p of g.platforms) if (feetOver(p) && prevY <= p.top + 0.5 && g.y >= p.top && (!landed || p.top < landed.top)) landed = p;
+      if (landed) { g.y = landed.top; g.vy = 0; g.onGround = true; g.cuttable = false; g.airJumps = AIR_JUMPS; g.floorTop = landed.top; }
+    }
+  } else g.floorTop = g.y;
 
   const left = PLAYER_X - HIT_HALF_W, right = PLAYER_X + HIT_HALF_W, top = g.y - HIT_H;
-  for (const o of g.obstacles) {
-    if (right > o.x + 2 && left < o.x + o.w - 2 && g.y > GROUND - o.h + 2 && top < GROUND) { g.over = true; return; }
+  // The side of a higher platform is a wall; a lip only a little higher is climbed.
+  for (const p of g.platforms) {
+    if (right > p.x + 2 && left < p.x + p.w - 2 && g.y > p.top + 0.5) {
+      if (g.y - p.top > LEDGE_STEP) { die(g, 'wall'); return; }
+      g.y = p.top; g.floorTop = p.top;
+      if (g.vy >= 0) { g.vy = 0; g.onGround = true; g.cuttable = false; g.airJumps = AIR_JUMPS; }
+    }
   }
+  if (g.y > DEATH_Y) { die(g, 'fall'); return; }
+  for (const o of g.obstacles) {
+    if (right > o.x + 2 && left < o.x + o.w - 2 && g.y > o.base - o.h + 2 && top < o.base) { die(g, 'hit'); return; }
+  }
+
+  // Close calls: remember how near your feet came to the top of each piece of gear, and pay out once it is behind you.
+  for (const o of g.obstacles) {
+    if (o.passed) continue;
+    if (right > o.x + 2 && left < o.x + o.w - 2) o.gap = Math.min(o.gap ?? Infinity, o.base - o.h - g.y);
+    else if (o.x + o.w - 2 <= left) {
+      o.passed = true;
+      if (o.gap !== undefined && o.gap < CLOSE_GAP) { g.bonus += CLOSE_BONUS; g.score += CLOSE_BONUS; emit(g, { kind: 'close', y: g.y }); }
+    }
+  }
+
+  // The view eases toward the height you are running at, so high platforms and drops stay on screen.
+  const target = (g.floorTop - GROUND) * CAM_FOLLOW;
+  g.cam += (target - g.cam) * Math.min(1, dt * 3);
 }
 
 export type HairStyle = 'short' | 'long' | 'spiky' | 'cap' | 'bandana';

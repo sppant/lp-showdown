@@ -15,6 +15,14 @@ export function burst(ps: Particle[], x: number, y: number) {
   }
 }
 
+/** A quick ring of sparks for the second jump. */
+export function ring(ps: Particle[], x: number, y: number) {
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    ps.push({ x, y, vx: Math.cos(a) * 70, vy: Math.sin(a) * 50, life: 0, max: 0.32, color: i % 2 ? '#e9e6df' : '#ff8a7a', size: 2, gravity: 0 });
+  }
+}
+
 export function updateParticles(ps: Particle[], dt: number) {
   for (const p of ps) { p.life += dt; p.vy += p.gravity * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   for (let i = ps.length - 1; i >= 0; i--) if (ps[i].life >= ps[i].max) ps.splice(i, 1);
