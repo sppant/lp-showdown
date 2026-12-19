@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { REPO_URL } from '@/lib/legal';
 
 export function Footer() {
   return (
@@ -14,7 +13,6 @@ export function Footer() {
         <nav aria-label="Legal" className="label flex flex-wrap gap-x-6 gap-y-2">
           <Link to="/privacy" className="hover:text-white">Privacy</Link>
           <Link to="/terms" className="hover:text-white">Terms</Link>
-          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white">Source &amp; contact</a>
         </nav>
       </div>
     </footer>

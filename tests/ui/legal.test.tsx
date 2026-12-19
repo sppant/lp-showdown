@@ -55,6 +55,14 @@ describe('legal pages', () => {
   });
 });
 
+describe('footer', () => {
+  it('has no link to the source code repository', () => {
+    const { container } = render(<MemoryRouter><Footer /></MemoryRouter>);
+    expect(container.querySelector('a[href*="github.com"]')).toBeNull();
+    expect(screen.queryByText(/source/i)).toBeNull();
+  });
+});
+
 describe('no fan sign-in', () => {
   it('the header offers no sign-in or sign-out, only an Admin link for organizers', async () => {
     const { Header } = await import('@/components/Header');
