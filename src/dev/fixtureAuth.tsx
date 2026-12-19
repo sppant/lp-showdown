@@ -1,6 +1,7 @@
 // DEV ONLY — see fixtureApi.ts.
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { AuthValue } from '@/lib/auth';
+import type { Saved } from '@/lib/goals';
 
 const Ctx = createContext<AuthValue | null>(null);
 
@@ -10,15 +11,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [anon, setAnon] = useState(() => !new URLSearchParams(window.location.search).has('new'));
   const [seen, setSeen] = useState<string | null>(null);
   const [gameBest, setGameBest] = useState<number | null>(null);
+  const [gameSaved, setGameSaved] = useState<Saved | null>(null);
   const value = useMemo<AuthValue>(() => ({
     configured: true, loading: false, email, userId: email ?? (anon ? 'anon-dev' : null), isAnonymous: anon && !email, isAdmin: !!email,
     ensureSession: async () => { if (!email) setAnon(true); },
     recapSeen: seen, markRecapSeen: async (id) => { setSeen(id); },
     gameBest, saveGameBest: async (n) => { setGameBest(n); },
+    gameSaved, saveGameSaved: async (s) => { setGameSaved(s); },
     signInWithEmail: async () => undefined,
     verifyCode: async (e) => { setEmail(e || 'dev@example.com'); },
     signOut: async () => { setEmail(null); setAnon(false); },
-  }), [email, anon, seen, gameBest]);
+  }), [email, anon, seen, gameBest, gameSaved]);
   return (
     <Ctx.Provider value={value}>
       {children}

@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { ApiError, toApiError } from './errors';
 import type {
-  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData, PredictionStats, ChampionBoard, GameBoard, Song } from './types';
+  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData, PredictionStats, ChampionBoard, GameBoard, GhostData, Song } from './types';
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new ApiError('NOT_CONFIGURED');
@@ -21,8 +21,12 @@ export const adminAnalytics = (days: number) => rpc<AnalyticsData>('admin_analyt
 export const getChampionBoard = () => rpc<ChampionBoard>('get_champion_board');
 export const getGameBoard = () => rpc<GameBoard>('get_game_board');
 export const startGameRun = (member: string, day: string) => rpc<string>('start_game_run', { p_member: member, p_day: day });
-export const submitGameScore = (run: string, score: number, picks: number, secs: number) =>
-  rpc<GameBoard>('submit_game_score', { p_run: run, p_score: score, p_picks: picks, p_secs: secs });
+export const submitGameScore = (run: string, score: number, picks: number, secs: number, ghost?: number[]) =>
+  rpc<GameBoard>('submit_game_score', { p_run: run, p_score: score, p_picks: picks, p_secs: secs, ...(ghost ? { p_ghost: ghost } : {}) });
+/** A ghost to race today: 'leader' is the best run of the day, 'mine' is yours. Null when there is none yet. */
+export const getGameGhost = (which: 'leader' | 'mine') => rpc<GhostData | null>('get_game_ghost', { p_which: which });
+/** A friend's best run of today, from the run id in a challenge link. Null for an unknown or old link. */
+export const getGameChallenge = (run: string) => rpc<GhostData | null>('get_game_challenge', { p_run: run });
 export const pickChampion = (songId: string) => rpc<ChampionBoard>('pick_champion', { p_song_id: songId });
 export async function getSongs(): Promise<Song[]> {
   if (!supabase) throw new ApiError('NOT_CONFIGURED');

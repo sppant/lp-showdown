@@ -230,3 +230,6 @@ export interface GameBoard {
   mine: { rank: number; name: string; member: string; score: number } | null;
   my_name: string | null;
 }
+
+/** A recorded Stage Hop run to race as a see-through ghost. samples is a flat list: dist, y, air (0 or 1), every tenth of a second. */
+export interface GhostData { name: string; member: string; score: number; samples: number[]; mine: boolean }

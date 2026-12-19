@@ -31,6 +31,11 @@ export function sparkle(ps: Particle[], x: number, y: number, colors: string[], 
   }
 }
 
+/** A few sparks left behind the runner in a chosen trail's colours. */
+export function trailSparks(ps: Particle[], x: number, y: number, colors: string[]) {
+  ps.push({ x: x + rand(-2, 2), y: y - rand(2, 30), vx: rand(-55, -20), vy: rand(-12, 12), life: 0, max: rand(0.3, 0.5), color: colors[Math.floor(Math.random() * colors.length)], size: Math.random() < 0.3 ? 3 : 2, gravity: 0 });
+}
+
 export function updateParticles(ps: Particle[], dt: number) {
   for (const p of ps) { p.life += dt; p.vy += p.gravity * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   for (let i = ps.length - 1; i >= 0; i--) if (ps[i].life >= ps[i].max) ps.splice(i, 1);

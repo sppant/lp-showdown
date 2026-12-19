@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.value }));
 
-const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
+const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), getGameGhost: vi.fn().mockResolvedValue(null), getGameChallenge: vi.fn().mockResolvedValue(null), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 
 import Play from '@/pages/Play';
@@ -23,7 +23,7 @@ describe('Stage Hop page', () => {
     renderIt();
     await screen.findByRole('button', { name: 'Play as Mike' });
     const picker = screen.getByTestId('member-picker');
-    expect(within(picker).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(
+    expect(within(picker).getAllByRole('button', { name: /^Play as/ }).map((b) => b.getAttribute('aria-label'))).toEqual(
       ['Mike', 'Brad', 'Mr Hahn', 'Dave', 'Emily', 'Colin'].map((n) => `Play as ${n}`));
   });
 

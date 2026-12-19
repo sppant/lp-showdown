@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, isConfigured } from './supabase';
 import { isAdmin as fetchIsAdmin } from './api';
 import { ApiError } from './errors';
+import type { Saved } from './goals';
 
 export interface AuthValue {
   configured: boolean;
@@ -20,6 +21,9 @@ export interface AuthValue {
   /** Best Stage Dive score, kept in the anonymous account (not on the device). */
   gameBest: number | null;
   saveGameBest: (score: number) => Promise<void>;
+  /** Stage Hop daily goal progress, day streak and the sound switch, kept in the account (not on the device). */
+  gameSaved: Saved | null;
+  saveGameSaved: (s: Saved) => Promise<void>;
   /** Makes sure there is a session to vote with, creating an anonymous one if needed (no email, no form). */
   ensureSession: () => Promise<void>;
   /** Sends a magic link (and a 6-digit code, if the email template includes {{ .Token }}). */
@@ -93,6 +97,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw new Error(error.message);
   }, []);
 
+  const saveGameSaved = useCallback(async (saved: Saved) => {
+    if (!supabase) return;
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;          // no account yet: it only lasts for this visit
+    const { error } = await supabase.auth.updateUser({ data: { game_saved: saved } });
+    if (error) throw new Error(error.message);
+  }, []);
+
   const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);
 
   const value = useMemo<AuthValue>(
@@ -100,9 +112,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       configured: isConfigured, loading, email: session?.user.email ?? null, userId: session?.user.id ?? null,
       isAnonymous: !!session?.user.is_anonymous, isAdmin: admin, ensureSession,
       recapSeen: (session?.user.user_metadata?.recap_seen as string | undefined) ?? null, markRecapSeen,
-      gameBest: (session?.user.user_metadata?.game_best as number | undefined) ?? null, saveGameBest, signInWithEmail, verifyCode, signOut,
+      gameBest: (session?.user.user_metadata?.game_best as number | undefined) ?? null, saveGameBest,
+      gameSaved: (session?.user.user_metadata?.game_saved as Saved | undefined) ?? null, saveGameSaved, signInWithEmail, verifyCode, signOut,
     }),
-    [loading, session, admin, ensureSession, markRecapSeen, saveGameBest, signInWithEmail, verifyCode, signOut],
+    [loading, session, admin, ensureSession, markRecapSeen, saveGameBest, saveGameSaved, signInWithEmail, verifyCode, signOut],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
