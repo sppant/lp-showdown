@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { ApiError, toApiError } from './errors';
 import type {
-  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData, PredictionStats } from './types';
+  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData, PredictionStats, ChampionBoard, Song } from './types';
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new ApiError('NOT_CONFIGURED');
@@ -18,6 +18,16 @@ export const getPulse = (days = 14) => rpc<PulseData>('get_pulse', { p_days: day
 export const deleteMyAccount = () => rpc<void>('delete_my_account');
 export const getAudience = () => rpc<AudienceData>('get_audience');
 export const adminAnalytics = (days: number) => rpc<AnalyticsData>('admin_analytics', { p_days: days });
+export const getChampionBoard = () => rpc<ChampionBoard>('get_champion_board');
+export const pickChampion = (songId: string) => rpc<ChampionBoard>('pick_champion', { p_song_id: songId });
+export async function getSongs(): Promise<Song[]> {
+  if (!supabase) throw new ApiError('NOT_CONFIGURED');
+  const { data, error } = await supabase.from('songs')
+    .select('id,slug,title,featuring,album,release_year,artwork_url,track_number,youtube_id,preview_start')
+    .eq('is_active', true).order('album_order').order('track_number');
+  if (error) throw toApiError(error);
+  return (data ?? []) as Song[];
+}
 export const getPredictionStats = () => rpc<PredictionStats>('get_prediction_stats');
 export const makePrediction = (matchupId: string, songId: string) =>
   rpc<PredictionStats>('make_prediction', { p_matchup_id: matchupId, p_song_id: songId });

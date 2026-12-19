@@ -1,6 +1,6 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
 import { ApiError } from '@/lib/errors';
 
@@ -31,7 +31,7 @@ export const getHome = async (): Promise<HomeData> => ({
   tournament: { id: 'fx-t', name: 'LP Showdown', status: 'active', started_at: new Date().toISOString(), completed_at: null, song_count: 84, total_matchups: 83, completed_matchups: 4, champion: null },
   current: view(),
   previous: {
-    ...view(), id: 'fx-p', day_number: 4, matchup_number: 4, status: 'finalized', voting_open: false, my_vote: null,
+    ...view(), id: 'fx-p', day_number: 4, matchup_number: 4, status: 'finalized', voting_open: false, my_vote: 'fx-7',
     song_a: song(1, 'ht-08-in-the-end', 'In the End', 'Hybrid Theory', 2000), song_b: song(7, 'oml-07-sorry-for-now', 'Sorry for Now', 'One More Light', 2017),
     winner_song_id: 'fx-1', loser_song_id: 'fx-7', results: { votes_a: 731, votes_b: 402 }, total_votes: 1133,
   },
@@ -42,6 +42,32 @@ const predictionStats = (): PredictionStats => ({
   current: { matchup_id: 'fx-m', guess_song_id: guessed, can_guess: !guessed && !voted },
   last: { matchup_id: 'fx-p', day_number: 4, winner_song_id: 'fx-1', guess_song_id: 'fx-1', correct: true, crowd_right_pct: 71 },
 });
+const FX_SONGS: Song[] = [
+  song(1, 'ht-08-in-the-end', 'In the End', 'Hybrid Theory', 2000), song(2, 'ht-09-crawling', 'Crawling', 'Hybrid Theory', 2000),
+  song(3, 'ht-05-one-step-closer', 'One Step Closer', 'Hybrid Theory', 2000), song(4, 'met-13-numb', 'Numb', 'Meteora', 2003),
+  song(5, 'met-02-somewhere-i-belong', 'Somewhere I Belong', 'Meteora', 2003), A, song(6, 'mtm-02-given-up', 'Given Up', 'Minutes to Midnight', 2007),
+  song(7, 'mtm-06-bleed-it-out', 'Bleed It Out', 'Minutes to Midnight', 2007), B, song(10, 'ats-10-iridescent', 'Iridescent', 'A Thousand Suns', 2010),
+  song(11, 'lt-01-lost-in-the-echo', 'Lost in the Echo', 'Living Things', 2012), song(12, 'oml-07-sorry-for-now', 'Sorry for Now', 'One More Light', 2017),
+  song(13, 'fz-02-the-emptiness-machine', 'The Emptiness Machine', 'From Zero', 2024),
+];
+export const getSongs = async (): Promise<Song[]> => FX_SONGS;
+let champ: Song | null = null;
+const championBoard = (): ChampionBoard => ({
+  open: true, close_at_alive: 32, alive_now: 80, total_picks: 312 + (champ ? 1 : 0),
+  my_pick: champ ? { song: champ, alive: true, is_champion: false } : null,
+  alive_song_ids: FX_SONGS.map((s) => s.id),
+  top: [
+    { song_id: 'fx-1', title: 'In the End', album: 'Hybrid Theory', picks: 61, alive: true, is_champion: false },
+    { song_id: 'fx-4', title: 'Numb', album: 'Meteora', picks: 48, alive: true, is_champion: false },
+    { song_id: 'fx-7', title: 'Bleed It Out', album: 'Minutes to Midnight', picks: 22, alive: true, is_champion: false },
+    { song_id: 'fx-8', title: 'Waiting for the End', album: 'A Thousand Suns', picks: 17, alive: true, is_champion: false },
+  ],
+});
+export const getChampionBoard = async (): Promise<ChampionBoard> => championBoard();
+export const pickChampion = async (songId: string): Promise<ChampionBoard> => {
+  if (champ) throw new ApiError('ALREADY_PICKED');
+  champ = FX_SONGS.find((s) => s.id === songId) ?? null; return championBoard();
+};
 export const getPredictionStats = async (): Promise<PredictionStats> => predictionStats();
 export const makePrediction = async (_m: string, songId: string): Promise<PredictionStats> => {
   if (voted) throw new ApiError('PREDICTION_CLOSED');

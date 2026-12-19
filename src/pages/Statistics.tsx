@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { getAudience, getStats } from '@/lib/api';
 import { CountryList } from '@/components/CountryList';
 import { PulsePanel } from '@/components/PulsePanel';
+import { ChampionBoardPanel } from '@/components/Champion';
 import { albumStanding } from '@/lib/albums';
 import { useAsync } from '@/lib/useAsync';
 import { splitPercent } from '@/lib/percent';
@@ -83,6 +84,8 @@ export default function Statistics() {
                   </div>
                 </div>
               )}
+
+              <ChampionBoardPanel />
 
               <div>
                 <h2 className="display text-4xl sm:text-5xl">Album survival</h2>

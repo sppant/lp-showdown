@@ -6,14 +6,17 @@ const Ctx = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null);
-  const [anon, setAnon] = useState(false);
+  // Preview as a returning fan by default; add ?new to the address to see a first-time visitor.
+  const [anon, setAnon] = useState(() => !new URLSearchParams(window.location.search).has('new'));
+  const [seen, setSeen] = useState<string | null>(null);
   const value = useMemo<AuthValue>(() => ({
     configured: true, loading: false, email, userId: email ?? (anon ? 'anon-dev' : null), isAnonymous: anon && !email, isAdmin: !!email,
     ensureSession: async () => { if (!email) setAnon(true); },
+    recapSeen: seen, markRecapSeen: async (id) => { setSeen(id); },
     signInWithEmail: async () => undefined,
     verifyCode: async (e) => { setEmail(e || 'dev@example.com'); },
     signOut: async () => { setEmail(null); setAnon(false); },
-  }), [email, anon]);
+  }), [email, anon, seen]);
   return (
     <Ctx.Provider value={value}>
       {children}

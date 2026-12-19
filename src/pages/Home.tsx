@@ -4,10 +4,12 @@ import { MatchupBoard } from '@/components/MatchupBoard';
 import { GuessStrip, HomeSide, OnlinePills } from '@/components/HomeSide';
 import { Countdown, useServerNow } from '@/components/Countdown';
 import { useAuth } from '@/lib/auth';
-import { castVote, getPredictionStats, makePrediction } from '@/lib/api';
+import { castVote, getChampionBoard, getPredictionStats, makePrediction, pickChampion } from '@/lib/api';
+import { ChampionDialog } from '@/components/Champion';
+import { RecapDialog, tookPart } from '@/components/Recap';
 import { useHome } from '@/lib/useHome';
 import { formatEt } from '@/lib/time';
-import type { HomeData, MatchupView, PredictionStats } from '@/lib/types';
+import type { ChampionBoard, HomeData, MatchupView, PredictionStats } from '@/lib/types';
 
 function Chip({ label, value, live, testId, className = '' }: { label: React.ReactNode; value: string; live?: boolean; testId?: string; className?: string }) {
   return (
@@ -34,6 +36,9 @@ export default function Home() {
   const { data, error, loading, skewMs, reload, applyCurrent } = useHome(auth.userId);
   const now = useServerNow(skewMs, 1000);
   const [pred, setPred] = useState<PredictionStats | null>(null);
+  const [champ, setChamp] = useState<ChampionBoard | null>(null);
+  const [champOpen, setChampOpen] = useState(false);
+  const [recapClosed, setRecapClosed] = useState<string | null>(null);
 
   const cur = data?.current ?? null;
   const expired = !!cur?.ends_at && Date.parse(cur.ends_at) <= now;
@@ -49,6 +54,27 @@ export default function Home() {
     Promise.resolve().then(() => getPredictionStats()).then((s) => alive && setPred(s)).catch(() => undefined);
     return () => { alive = false; };
   }, [auth.userId, curId, myVote]);
+
+  // The champion board is public (anyone can see whether picks are open); it reloads when the account appears.
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve().then(() => getChampionBoard()).then((b) => alive && setChamp(b)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [auth.userId]);
+
+  async function choose(songId: string) {
+    await auth.ensureSession();
+    setChamp(await pickChampion(songId));
+  }
+
+  // Welcome-back recap: once per decided matchup, only for someone who voted or guessed in it.
+  const prev = data?.previous ?? null;
+  const showRecap = !!prev && !!auth.userId && recapClosed !== prev.id && auth.recapSeen !== prev.id && tookPart(prev, pred);
+  function closeRecap() {
+    if (!prev) return;
+    setRecapClosed(prev.id);
+    Promise.resolve().then(() => auth.markRecapSeen(prev.id)).catch(() => undefined);
+  }
 
   async function guess(songId: string) {
     if (!cur) return;
@@ -109,10 +135,12 @@ export default function Home() {
               : !cur ? <EmptyState title="Next matchup loading">The next battle opens at midnight ET.</EmptyState>
               : <><GuessStrip cur={cur} pred={pred} onGuess={guess} /><MatchupBoard key={cur.id} view={cur} expired={expired} onVote={vote} /></>}
           </div>
-          {data && t && <HomeSide cur={champion ? null : cur} previous={data.previous} pred={pred} />}
+          {data && t && <HomeSide cur={champion ? null : cur} previous={data.previous} pred={pred} champion={champ} onPickChampion={() => setChampOpen(true)} />}
         </div>
       </Section>
 
+      {prev && <RecapDialog open={showRecap} onClose={closeRecap} previous={prev} pred={pred} champion={champ} />}
+      <ChampionDialog open={champOpen} onClose={() => setChampOpen(false)} board={champ} onPick={choose} />
     </>
   );
 }

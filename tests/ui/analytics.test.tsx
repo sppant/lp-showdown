@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-const api = vi.hoisted(() => ({ adminAnalytics: vi.fn(), getAudience: vi.fn(), getStats: vi.fn(), getPulse: vi.fn() }));
+const api = vi.hoisted(() => ({ adminAnalytics: vi.fn(), getAudience: vi.fn(), getStats: vi.fn(), getPulse: vi.fn(), getChampionBoard: vi.fn().mockResolvedValue(null) }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/lib/auth', () => ({ useAuth: () => ({ configured: true }) }));
 

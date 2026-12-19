@@ -208,3 +208,15 @@ export interface PredictionStats {
   /** The most recently decided matchup, with the caller's result. */
   last: { matchup_id: string; day_number: number; winner_song_id: string; guess_song_id: string | null; correct: boolean; crowd_right_pct: number | null } | null;
 }
+
+export interface ChampionBoard {
+  open: boolean;
+  /** Picks close once this few songs are left. */
+  close_at_alive: number;
+  alive_now: number;
+  total_picks: number;
+  my_pick: { song: Song; alive: boolean; is_champion: boolean } | null;
+  /** Candidates, only while picks are open. */
+  alive_song_ids: string[];
+  top: { song_id: string; title: string; album: string; picks: number; alive: boolean; is_champion: boolean }[];
+}
