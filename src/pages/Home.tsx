@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { castVote, getChampionBoard, getPredictionStats, makePrediction, pickChampion } from '@/lib/api';
 import { ChampionDialog } from '@/components/Champion';
 import { RecapDialog, tookPart } from '@/components/Recap';
+import { TopTenDialog } from '@/components/TopTen';
 import { useHome } from '@/lib/useHome';
 import { formatEt } from '@/lib/time';
 import type { ChampionBoard, HomeData, MatchupView, PredictionStats } from '@/lib/types';
@@ -38,6 +39,7 @@ export default function Home() {
   const [pred, setPred] = useState<PredictionStats | null>(null);
   const [champ, setChamp] = useState<ChampionBoard | null>(null);
   const [champOpen, setChampOpen] = useState(false);
+  const [topOpen, setTopOpen] = useState(false);
   const [recapClosed, setRecapClosed] = useState<string | null>(null);
 
   const cur = data?.current ?? null;
@@ -135,11 +137,12 @@ export default function Home() {
               : !cur ? <EmptyState title="Next matchup loading">The next battle opens at midnight ET.</EmptyState>
               : <><GuessStrip cur={cur} pred={pred} onGuess={guess} /><MatchupBoard key={cur.id} view={cur} expired={expired} onVote={vote} /></>}
           </div>
-          {data && t && <HomeSide cur={champion ? null : cur} previous={data.previous} pred={pred} champion={champ} onPickChampion={() => setChampOpen(true)} />}
+          {data && t && <HomeSide cur={champion ? null : cur} previous={data.previous} pred={pred} champion={champ} onPickChampion={() => setChampOpen(true)} onTopTen={() => setTopOpen(true)} />}
         </div>
       </Section>
 
       {prev && <RecapDialog open={showRecap} onClose={closeRecap} previous={prev} pred={pred} champion={champ} />}
+      <TopTenDialog open={topOpen} onClose={() => setTopOpen(false)} />
       <ChampionDialog open={champOpen} onClose={() => setChampOpen(false)} board={champ} onPick={choose} />
     </>
   );

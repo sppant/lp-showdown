@@ -54,7 +54,7 @@ export function ChampionDialog({ open, onClose, board, onPick }: {
         </div>
       ) : (
         <>
-          <p className="mt-3 text-sm text-bone-dim">Pick the song you think survives every vote. Picks close when {board?.close_at_alive ?? 32} songs are left ({board?.alive_now ?? '…'} now).</p>
+          <p className="mt-3 text-sm text-bone-dim">Pick the song you think wins the whole tournament. You can’t change it. Picks close when only {board?.close_at_alive ?? 32} songs remain ({board?.alive_now ?? '…'} remain now).</p>
           <label htmlFor="champion-search" className="label mt-5 block">Search songs still alive</label>
           <input id="champion-search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song or album" className="field mt-2" />
           <ul className="mt-4 max-h-72 divide-y divide-white/10 overflow-y-auto border border-white/10" data-testid="champion-list">
@@ -97,7 +97,7 @@ export function ChampionCard({ board, onOpen }: { board: ChampionBoard | null; o
           </>
         ) : board.open ? (
           <>
-            <p className="text-bone-dim">Pick the song you think wins it all. One pick, locked forever, closes when {board.close_at_alive} songs are left ({board.alive_now} now).</p>
+            <p className="text-bone-dim">Pick the song you think wins the whole tournament. You can’t change it. Picks close when only {board.close_at_alive} songs remain ({board.alive_now} remain now).</p>
             <button type="button" onClick={onOpen} className="btn-ghost mt-3">Pick my champion</button>
           </>
         ) : (
