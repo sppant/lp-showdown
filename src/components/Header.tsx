@@ -6,6 +6,7 @@ const NAV = [
   { to: '/', label: 'Daily Battle', end: true },
   { to: '/hall-of-fame', label: 'Hall of Fame' },
   { to: '/statistics', label: 'Statistics' },
+  { to: '/play', label: 'Play' },
 ];
 
 export function Wordmark() {
@@ -31,7 +32,7 @@ export function Header() {
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end}
               className={({ isActive }) =>
-                `label whitespace-nowrap border-b-2 px-1 py-2 transition-colors sm:px-3 ${isActive ? 'border-blood text-bone' : 'border-transparent hover:text-bone'}`}>
+                `label whitespace-nowrap border-b-2 px-0.5 py-2 text-[0.625rem] tracking-[0.08em] transition-colors sm:px-3 sm:text-[0.6875rem] sm:tracking-[0.18em] ${isActive ? 'border-blood text-bone' : 'border-transparent hover:text-bone'}`}>
               {n.label}
             </NavLink>
           ))}

@@ -1,0 +1,26 @@
+/** Tiny particle effects for the runner: dust and the burst when you trip. */
+export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; gravity: number }
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+export function dust(ps: Particle[], x: number, y: number, n: number) {
+  for (let i = 0; i < n; i++) ps.push({ x: x + rand(-3, 3), y, vx: rand(-60, -15), vy: rand(-40, -8), life: 0, max: rand(0.25, 0.45), color: Math.random() < 0.5 ? '#4a4a52' : '#6b6b73', size: 2, gravity: 40 });
+}
+
+export function burst(ps: Particle[], x: number, y: number) {
+  const colors = ['#d62828', '#e9e6df', '#ff5a4d', '#34343a'];
+  for (let i = 0; i < 30; i++) {
+    const a = rand(-Math.PI, 0), s = rand(60, 190);
+    ps.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0, max: rand(0.5, 0.9), color: colors[i % colors.length], size: i % 3 === 0 ? 3 : 2, gravity: 420 });
+  }
+}
+
+export function updateParticles(ps: Particle[], dt: number) {
+  for (const p of ps) { p.life += dt; p.vy += p.gravity * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  for (let i = ps.length - 1; i >= 0; i--) if (ps[i].life >= ps[i].max) ps.splice(i, 1);
+}
+
+export function drawParticles(ctx: CanvasRenderingContext2D, ps: Particle[]) {
+  for (const p of ps) { ctx.globalAlpha = Math.max(0, 1 - p.life / p.max); ctx.fillStyle = p.color; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size); }
+  ctx.globalAlpha = 1;
+}

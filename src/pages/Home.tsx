@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Gamepad2 } from 'lucide-react';
 import { Section, ErrorState, EmptyState, ConfigNeeded, MatchupSkeleton, Champion } from '@/components/StateBlocks';
 import { MatchupBoard } from '@/components/MatchupBoard';
 import { GuessStrip, HomeSide, OnlinePills } from '@/components/HomeSide';
@@ -122,6 +124,12 @@ export default function Home() {
             </div>
           </div>
         )}
+
+        <Link to="/play" data-testid="play-cta"
+          className="btn-ghost mt-4 flex w-full items-center justify-center gap-3 border-blood/60 sm:inline-flex sm:w-auto">
+          <Gamepad2 aria-hidden size={20} className="text-blood-bright" />
+          <span>Play a game</span>
+        </Link>
       </Section>
 
       <Section className="pb-10">

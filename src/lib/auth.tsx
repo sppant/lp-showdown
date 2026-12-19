@@ -17,6 +17,9 @@ export interface AuthValue {
   /** The last result the fan has already seen in the welcome-back recap (kept in their account, not on the device). */
   recapSeen: string | null;
   markRecapSeen: (matchupId: string) => Promise<void>;
+  /** Best Stage Dive score, kept in the anonymous account (not on the device). */
+  gameBest: number | null;
+  saveGameBest: (score: number) => Promise<void>;
   /** Makes sure there is a session to vote with, creating an anonymous one if needed (no email, no form). */
   ensureSession: () => Promise<void>;
   /** Sends a magic link (and a 6-digit code, if the email template includes {{ .Token }}). */
@@ -82,15 +85,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw new Error(error.message);
   }, []);
 
+  const saveGameBest = useCallback(async (score: number) => {
+    if (!supabase) return;
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;          // no account yet: the best only lasts for this visit
+    const { error } = await supabase.auth.updateUser({ data: { game_best: score } });
+    if (error) throw new Error(error.message);
+  }, []);
+
   const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);
 
   const value = useMemo<AuthValue>(
     () => ({
       configured: isConfigured, loading, email: session?.user.email ?? null, userId: session?.user.id ?? null,
       isAnonymous: !!session?.user.is_anonymous, isAdmin: admin, ensureSession,
-      recapSeen: (session?.user.user_metadata?.recap_seen as string | undefined) ?? null, markRecapSeen, signInWithEmail, verifyCode, signOut,
+      recapSeen: (session?.user.user_metadata?.recap_seen as string | undefined) ?? null, markRecapSeen,
+      gameBest: (session?.user.user_metadata?.game_best as number | undefined) ?? null, saveGameBest, signInWithEmail, verifyCode, signOut,
     }),
-    [loading, session, admin, ensureSession, markRecapSeen, signInWithEmail, verifyCode, signOut],
+    [loading, session, admin, ensureSession, markRecapSeen, saveGameBest, signInWithEmail, verifyCode, signOut],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -54,6 +54,16 @@ describe('Home — loading and error states', () => {
   });
 });
 
+describe('Home — play a game', () => {
+  it('shows an obvious Play a game button that links to the game, even before the matchup loads', async () => {
+    api.getHome.mockReturnValue(new Promise(() => {}));
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    const cta = screen.getByTestId('play-cta');
+    expect(cta).toHaveTextContent(/play a game/i);
+    expect(cta).toHaveAttribute('href', '/play');
+  });
+});
+
 describe('Home — the daily matchup', () => {
   it('renders both songs, hero status, deadline and total votes (no distribution before voting)', async () => {
     api.getHome.mockResolvedValue(home());
