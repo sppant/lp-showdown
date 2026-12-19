@@ -185,3 +185,25 @@ describe('Home — the daily matchup', () => {
     expect(within(grid).getByText('VS')).toBeInTheDocument();
   });
 });
+
+describe('Home — which song you voted for', () => {
+  // The real database gives every song a unique id, and my_vote is that id. The shared fixtures use the ids 'a' and 'b',
+  // which once let a wrong comparison pass, so these use ids like the real ones.
+  const first = { ...songA, id: '7b0c3f5e-1d1a-4a57-9a8e-000000000001' };
+  const second = { ...songB, id: '7b0c3f5e-1d1a-4a57-9a8e-000000000002' };
+
+  for (const [label, voted, other] of [['the first song', first, second], ['the second song', second, first]] as const) {
+    it(`shows ${label} in both the confirmation and the side card when that is the one you picked`, async () => {
+      signedIn();
+      api.getHome.mockResolvedValue(home({ current: matchup({ song_a: first, song_b: second, my_vote: voted.id, total_votes: 16, results: { votes_a: 14, votes_b: 2 } }) }));
+      render(<MemoryRouter><Home /></MemoryRouter>);
+      const confirm = await screen.findByText(/your vote has been counted/i);
+      const box = confirm.closest('[role="status"]') as HTMLElement;
+      expect(within(box).getByText('You picked').parentElement).toHaveTextContent(voted.title);
+      expect(within(box).getByText('You picked').parentElement).not.toHaveTextContent(other.title);
+      const side = screen.getByTestId('side-pick');
+      expect(side).toHaveTextContent(voted.title);
+      expect(side).not.toHaveTextContent(other.title);
+    });
+  }
+});

@@ -38,7 +38,8 @@ function Card({ title, children, testId }: { title: string; children: React.Reac
 
 /** Right-hand column: your pick, and yesterday's reveal with where the votes came from. */
 export function HomeSide({ cur, previous, pred, champion, onPickChampion }: { cur: MatchupView | null; previous: MatchupView | null; pred: PredictionStats | null; champion: ChampionBoard | null; onPickChampion: () => void }) {
-  const mine = cur?.my_vote ? (cur.my_vote === 'a' ? cur.song_a : cur.song_b) : null;
+  // my_vote is the id of the song you picked, so match it against both songs.
+  const mine = cur?.my_vote ? ([cur.song_a, cur.song_b].find((s) => s.id === cur.my_vote) ?? null) : null;
   const [countries, setCountries] = useState<MatchupCountries | null>(null);
   const prevId = previous?.id;
   useEffect(() => {
