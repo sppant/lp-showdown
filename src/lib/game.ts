@@ -28,22 +28,35 @@ export const RISE_LIMIT = 120;        // a second jump waits until you are near 
 export const CEILING = 52;            // the highest your feet may climb above the camera's view (y), so your head stays on screen
 export const CLOSE_GAP = 7;           // clearing gear by less than this many units is a close call
 export const CLOSE_BONUS = 5;
+export const PICK_R = 6;              // how big a pickup is for touching it
+export const PICK_VALUE = 1;          // metres for each guitar pick
+export const PERFECT_BONUS = 5;       // for collecting every pick in an arc or row
+export const MAGNET_TIME = 8;         // seconds the magnet pulls picks in
+export const MAGNET_RANGE = 80;
+export const PROTECT_TIME = 1;        // seconds you pass through everything after the shield pops
 export const CAM_FOLLOW = 0.8;        // how much the view follows the platform height you are on
 
 export type ObstacleKind = 'amp' | 'amps' | 'monitor' | 'stack' | 'cable';
 /** base = the surface it stands on. gap = the closest your feet came above its top; passed = it is behind you now. */
 export interface Obstacle { x: number; w: number; h: number; kind: ObstacleKind; base: number; gap?: number; passed?: boolean }
+export type PickupKind = 'pick' | 'shield' | 'magnet';
+/** y is the middle of the pickup. grp is shared by every pick in one arc or row, to count a perfect one. */
+export interface Pickup { x: number; y: number; kind: PickupKind; grp: { left: number; n: number } }
 /** deck = the painted stage deck, truss = metal grating, roof = the top of an amp wall. Same physics, different look. */
 export type SurfaceKind = 'deck' | 'truss' | 'roof';
 export interface Platform { x: number; w: number; top: number; kind: SurfaceKind }
 /** Things that happened this step, for sound-free feedback in the page (dust, popups, buzz). The page empties the list. */
-export type GameEvent = { kind: 'jump' } | { kind: 'air' } | { kind: 'close'; y: number };
+export type GameEvent =
+  | { kind: 'jump' } | { kind: 'air' } | { kind: 'close'; y: number }
+  | { kind: 'pick'; x: number; y: number } | { kind: 'perfect'; y: number }
+  | { kind: 'power'; power: 'shield' | 'magnet' } | { kind: 'saved' };
 export type OverCause = 'hit' | 'wall' | 'fall';
 export interface Game {
   y: number; vy: number; onGround: boolean;
   buffer: number; airTap: number; coyote: number;
   holding: boolean; cuttable: boolean; airJumps: number;
-  platforms: Platform[]; obstacles: Obstacle[];
+  platforms: Platform[]; obstacles: Obstacle[]; pickups: Pickup[];
+  picks: number; shield: boolean; magnet: number; protect: number;   // picks collected, shield held, seconds of magnet left, seconds of passing through
   floorTop: number; cam: number;                   // the surface you last stood on, and how far the view has moved to follow it
   dist: number; bonus: number; score: number; time: number; over: boolean; cause: OverCause | null;
   nextX: number; lastTop: number;                  // where the generated world ends, and the surface height there
@@ -63,7 +76,7 @@ export const tAir = (dy: number) => (JUMP_V + Math.sqrt(Math.max(0, JUMP_V * JUM
 export function createGame(rng: () => number = Math.random): Game {
   const g: Game = {
     y: GROUND, vy: 0, onGround: true, buffer: 0, airTap: 0, coyote: COYOTE, holding: false, cuttable: false, airJumps: AIR_JUMPS,
-    platforms: [{ x: -80, w: 560, top: GROUND, kind: 'deck' }], obstacles: [], floorTop: GROUND, cam: 0,
+    platforms: [{ x: -80, w: 560, top: GROUND, kind: 'deck' }], obstacles: [], pickups: [], picks: 0, shield: false, magnet: 0, protect: 0, floorTop: GROUND, cam: 0,
     dist: 0, bonus: 0, score: 0, time: 0, over: false, cause: null, nextX: 480, lastTop: GROUND, events: [], rng,
   };
   fill(g);
@@ -144,11 +157,51 @@ function fill(g: Game) {
     const rs = g.rng();
     g.platforms.push({ x, w: len, top, kind: rs < 0.55 ? 'deck' : rs < 0.8 ? 'truss' : 'roof' });
     if (hasObs) g.obstacles.push({ x: x + obsAt, w: SIZES[kind].w, h: SIZES[kind].h, kind, base: top });
+    placePickups(g, { x, len, top, prev, gap, dy, arrive, lead, hasObs, obsAt, obsW: hasObs ? SIZES[kind].w : 0 });
     g.nextX = x + len; g.lastTop = top;
   }
 }
 
+interface Spot { x: number; len: number; top: number; prev: number; gap: number; dy: number; arrive: number; lead: number; hasObs: boolean; obsAt: number; obsW: number }
+/** A full jump's feet height above where it started, t seconds in. */
+const arcLift = (t: number) => JUMP_V * t - 0.5 * GRAVITY * t * t;
+function addPicks(g: Game, pts: { x: number; y: number }[]) {
+  if (pts.length < 2) return;
+  const grp = { left: pts.length, n: pts.length };
+  for (const p of pts) g.pickups.push({ x: p.x, y: Math.max(14, p.y), kind: 'pick', grp });
+}
+/**
+ * Pickups never get in the way: they only sit where you can reach them. An arc follows the path of a full jump (so it shows you
+ * where to jump), over a piece of gear or across a gap. Platforms with nothing else on them get a row of picks, or now and then a power-up.
+ */
+function placePickups(g: Game, s: Spot) {
+  const v = speedFor(g.time + 1.5), roll = g.rng();
+  if (s.hasObs) {
+    if (roll < 0.8) {                                             // over the gear
+      const cx = s.x + s.obsAt + s.obsW / 2, n = 6, pts: { x: number; y: number }[] = [];
+      for (let k = 0; k < n; k++) { const t = 0.1 + (k * (AIR_TIME - 0.2)) / (n - 1); pts.push({ x: cx + v * (t - AIR_TIME / 2), y: s.top - arcLift(t) - 16 }); }
+      addPicks(g, pts);
+    }
+  } else if (s.gap > 0 && roll < 0.7) {                          // across the gap, from the edge you take off at
+    const ex = s.x - s.gap, pts: { x: number; y: number }[] = [], tEnd = tAir(s.dy) - 0.12;
+    for (let t = 0.12; t < tEnd && pts.length < 6; t += 0.1) pts.push({ x: ex + v * t, y: s.prev - arcLift(t) - 16 });
+    addPicks(g, pts);
+  } else if (roll < 0.62) {                                      // a row to run through
+    const n = 4 + Math.floor(g.rng() * 3), x0 = s.x + s.arrive + 50;
+    if (x0 + n * 20 < s.x + s.len - s.lead - 20) addPicks(g, Array.from({ length: n }, (_, k) => ({ x: x0 + k * 20, y: s.top - 16 })));
+  } else if (roll < 0.74 && g.time > 8) {                        // a power-up
+    g.pickups.push({ x: s.x + s.len * 0.5, y: s.top - 16, kind: g.rng() < 0.5 ? 'shield' : 'magnet', grp: { left: 1, n: 1 } });
+  }
+}
+
 function die(g: Game, cause: OverCause) { g.over = true; g.cause = cause; }
+/** The shield takes one hit, then you pass through everything for a moment so the same hit cannot land twice. */
+function absorb(g: Game): boolean {
+  if (g.protect > 0) return true;
+  if (!g.shield) return false;
+  g.shield = false; g.protect = PROTECT_TIME; emit(g, { kind: 'saved' });
+  return true;
+}
 
 export function step(g: Game, dt: number) {
   if (g.over) return;
@@ -160,8 +213,11 @@ export function step(g: Game, dt: number) {
   for (const o of g.obstacles) o.x -= speed * dt;
   g.nextX -= speed * dt;
   fill(g);
+  for (const k of g.pickups) k.x -= speed * dt;
   g.platforms = g.platforms.filter((p) => p.x + p.w > -60);
   g.obstacles = g.obstacles.filter((o) => o.x + o.w > -40);
+  g.pickups = g.pickups.filter((k) => k.x > -30);
+  g.protect = Math.max(0, g.protect - dt);
 
   g.buffer = Math.max(0, g.buffer - dt);
   g.airTap = Math.max(0, g.airTap - dt);
@@ -196,14 +252,33 @@ export function step(g: Game, dt: number) {
   // The side of a higher platform is a wall; a lip only a little higher is climbed.
   for (const p of g.platforms) {
     if (right > p.x + 2 && left < p.x + p.w - 2 && g.y > p.top + 0.5) {
-      if (g.y - p.top > LEDGE_STEP) { die(g, 'wall'); return; }
+      if (g.y - p.top > LEDGE_STEP && !absorb(g)) { die(g, 'wall'); return; }      // with the shield, you are lifted onto the platform
       g.y = p.top; g.floorTop = p.top;
       if (g.vy >= 0) { g.vy = 0; g.onGround = true; g.cuttable = false; g.airJumps = AIR_JUMPS; }
     }
   }
   if (g.y > DEATH_Y) { die(g, 'fall'); return; }
   for (const o of g.obstacles) {
-    if (right > o.x + 2 && left < o.x + o.w - 2 && g.y > o.base - o.h + 2 && top < o.base) { die(g, 'hit'); return; }
+    if (right > o.x + 2 && left < o.x + o.w - 2 && g.y > o.base - o.h + 2 && top < o.base && !absorb(g)) { die(g, 'hit'); return; }
+  }
+
+  // Pickups: touch one with your body to collect it. The magnet pulls picks toward you first.
+  if (g.magnet > 0) {
+    g.magnet = Math.max(0, g.magnet - dt);
+    for (const k of g.pickups) {
+      if (k.kind !== 'pick') continue;
+      const dx = PLAYER_X - k.x, dyy = g.y - 17 - k.y, d = Math.hypot(dx, dyy);
+      if (d < MAGNET_RANGE && d > 1) { const m = Math.min(d, 460 * dt); k.x += (dx / d) * m; k.y += (dyy / d) * m; }
+    }
+  }
+  for (const k of g.pickups) {
+    if (Math.abs(k.x - PLAYER_X) > HIT_HALF_W + PICK_R || k.y < top - PICK_R || k.y > g.y + PICK_R) continue;
+    k.x = -1000;                                                  // collected: removed at the start of the next step
+    if (k.kind === 'pick') {
+      g.picks += 1; g.bonus += PICK_VALUE; g.score += PICK_VALUE; emit(g, { kind: 'pick', x: PLAYER_X, y: k.y });
+      if (--k.grp.left === 0 && k.grp.n > 1) { g.bonus += PERFECT_BONUS; g.score += PERFECT_BONUS; emit(g, { kind: 'perfect', y: g.y }); }
+    } else if (k.kind === 'shield') { g.shield = true; emit(g, { kind: 'power', power: 'shield' }); }
+    else { g.magnet = MAGNET_TIME; emit(g, { kind: 'power', power: 'magnet' }); }
   }
 
   // Close calls: remember how near your feet came to the top of each piece of gear, and pay out once it is behind you.

@@ -40,6 +40,18 @@ describe('Stage Hop page', () => {
     expect(screen.getByText(/tap again in the air for a second jump/i)).toBeInTheDocument();
   });
 
+  it('shows how many guitar picks you have, starting at none, and explains the pickups', async () => {
+    renderIt();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play as Colin' }));
+    expect(screen.getByText(/follow the arcs of guitar picks/i)).toBeInTheDocument();
+    expect(screen.getByText(/a shield takes one hit and a magnet pulls picks in/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('hud')).not.toBeInTheDocument();           // not on the ready screen
+    fireEvent.keyDown(window, { key: ' ' });                                // the first tap starts the run
+    expect(await screen.findByTestId('picks')).toHaveTextContent('0');
+    expect(screen.queryByTestId('hud-shield')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hud-magnet')).not.toBeInTheDocument();
+  });
+
   it('tells you on the ready screen how to jump higher and jump twice', async () => {
     renderIt();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Play as Mike' }));

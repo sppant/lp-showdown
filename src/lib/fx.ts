@@ -23,6 +23,14 @@ export function ring(ps: Particle[], x: number, y: number) {
   }
 }
 
+/** A small spray of sparks in the given colours, for picks, power-ups and the shield popping. */
+export function sparkle(ps: Particle[], x: number, y: number, colors: string[], n = 6, speed = 70) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = rand(speed * 0.4, speed);
+    ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20, life: 0, max: rand(0.25, 0.5), color: colors[i % colors.length], size: 2, gravity: 120 });
+  }
+}
+
 export function updateParticles(ps: Particle[], dt: number) {
   for (const p of ps) { p.life += dt; p.vy += p.gravity * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   for (let i = ps.length - 1; i >= 0; i--) if (ps[i].life >= ps[i].max) ps.splice(i, 1);

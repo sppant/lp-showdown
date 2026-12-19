@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
 import { SHEETS, drawDeckBlock, drawObstacleArt, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
-import { burst, drawParticles, dust, ring, updateParticles, type Particle } from '@/lib/fx';
-import { CLOSE_BONUS, GROUND, H, MEMBERS, PLAYER_X, W, createGame, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Platform } from '@/lib/game';
+import { burst, drawParticles, dust, ring, sparkle, updateParticles, type Particle } from '@/lib/fx';
+import { CLOSE_BONUS, PERFECT_BONUS, GROUND, H, MEMBERS, PLAYER_X, W, createGame, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Pickup, type Platform } from '@/lib/game';
 
 const PX = 2;   // one sprite pixel is 2 world units
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
@@ -64,6 +64,38 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, t: number) {
   // A light outline keeps hazards readable against the busy wall behind them, even on a small phone screen.
   ctx.strokeStyle = 'rgba(233,230,223,0.55)'; ctx.lineWidth = 1;
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+
+const GOLD = ['#ffd23f', '#fff0a8', '#e8a820'];
+const BLUE = ['#7fd8ff', '#e9f8ff', '#3aa8e8'];
+
+/** Guitar picks spin and bob; the shield and the magnet are drawn as small badges. */
+function drawPickup(ctx: CanvasRenderingContext2D, k: Pickup, t: number) {
+  const x = k.x, y = k.y + Math.sin(t * 4 + k.x * 0.05) * 1.5;
+  if (x < -12 || x > W + 12) return;
+  ctx.save(); ctx.translate(x, y);
+  if (k.kind === 'pick') {
+    ctx.scale(Math.abs(Math.cos(t * 3.2 + k.x * 0.04)) * 0.65 + 0.35, 1);
+    ctx.shadowColor = 'rgba(255,210,63,0.9)'; ctx.shadowBlur = 6;
+    ctx.beginPath(); ctx.moveTo(0, 7.5); ctx.bezierCurveTo(-9, 2, -8.5, -6.5, 0, -6.5); ctx.bezierCurveTo(8.5, -6.5, 9, 2, 0, 7.5); ctx.closePath();
+    ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 1.2; ctx.strokeStyle = '#a56d00'; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(-3, -4, 2, 4);
+  } else {
+    const glow = k.kind === 'shield' ? '125,216,255' : '255,110,96';
+    ctx.shadowColor = `rgba(${glow},0.95)`; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, Math.PI * 2); ctx.fillStyle = '#17171c'; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 1.6; ctx.strokeStyle = `rgb(${glow})`; ctx.stroke();
+    if (k.kind === 'shield') {
+      ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(5, -3); ctx.lineTo(4, 2); ctx.lineTo(0, 6); ctx.lineTo(-4, 2); ctx.lineTo(-5, -3); ctx.closePath();
+      ctx.fillStyle = '#7fd8ff'; ctx.fill();
+    } else {                                             // a horseshoe magnet
+      ctx.lineWidth = 2.6; ctx.lineCap = 'butt'; ctx.strokeStyle = '#ff6e60';
+      ctx.beginPath(); ctx.arc(0, -0.5, 3.6, Math.PI, 0); ctx.lineTo(3.6, 3.4); ctx.moveTo(-3.6, -0.5); ctx.lineTo(-3.6, 3.4); ctx.stroke();
+      ctx.fillStyle = '#e9e6df'; ctx.fillRect(-5, 3.4, 3.2, 2); ctx.fillRect(1.8, 3.4, 3.2, 2);
+    }
+  }
+  ctx.restore();
 }
 
 /** Scaffolding under a platform: posts and cross braces, tied to the platform so they move with it. */
@@ -179,6 +211,7 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
   ctx.translate(0, -Math.round(g.cam * 2) / 2);          // from here on, everything is in the world that the view follows
   for (const p of g.platforms) drawPlatform(ctx, p, g.dist, H + 60);
   for (const o of g.obstacles) if (o.x < W + 10) drawObstacle(ctx, o, g.time);
+  for (const k of g.pickups) drawPickup(ctx, k, g.time);
 
   // Speed streaks once you are fast.
   const fast = (speedFor(g.time) - 200) / 130;
@@ -199,6 +232,17 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
       const pose: Pose = !g.onGround ? 'jump' : RUN_CYCLE[Math.floor(g.dist / 9) % RUN_CYCLE.length];
       drawSide(ctx, m, Math.round(PLAYER_X - (SPRITE_W * PX) / 2), Math.round(g.y - SPRITE_H * PX), PX, pose);
     }
+  }
+  if (!g.over && g.magnet > 0) {                           // a soft pulsing ring while the magnet pulls
+    const pulse = (g.time * 1.6) % 1;
+    ctx.strokeStyle = `rgba(255,110,96,${0.35 * (1 - pulse)})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(PLAYER_X, g.y - 17, 14 + pulse * 56, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (!g.over && (g.shield || g.protect > 0)) {            // the shield bubble; it flickers while you pass through things
+    const flick = g.protect > 0 ? 0.45 + 0.4 * Math.sin(g.time * 40) : 1;
+    ctx.globalAlpha = Math.max(0.15, flick);
+    ctx.fillStyle = 'rgba(127,216,255,0.16)'; ctx.strokeStyle = 'rgba(160,226,255,0.95)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(PLAYER_X - 1, g.y - 21, 15, 27, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 1;
   }
   drawParticles(ctx, s.fx);
   // Floating bonus text, e.g. "Close! +5".
@@ -221,6 +265,7 @@ export default function Play() {
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(auth.gameBest ?? 0);
   const [copied, setCopied] = useState(false);
+  const [hud, setHud] = useState({ picks: 0, shield: false, magnet: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game>(createGame());
   const scene = useRef<Scene>({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0 });
@@ -256,8 +301,8 @@ export default function Play() {
   }, [phase, view.w]);
   useEffect(() => { draw(); }, [px, draw]);
   const resetScene = () => { scene.current = { fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0 }; };
-  const begin = useCallback(() => { game.current = createGame(); resetScene(); setScore(0); setCopied(false); setPhase('play'); }, []);
-  const choose = (m: Member) => { setMember(m); game.current = createGame(); resetScene(); setScore(0); setPhase('ready'); };
+  const begin = useCallback(() => { game.current = createGame(); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0 }); setCopied(false); setPhase('play'); }, []);
+  const choose = (m: Member) => { setMember(m); game.current = createGame(); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0 }); setPhase('ready'); };
 
   // Start loading the painted layers as soon as the page opens, and keep the idle stage fresh until they arrive.
   useEffect(() => { stageReady(); }, []);
@@ -281,14 +326,22 @@ export default function Play() {
       s.wasOnGround = g.onGround;
       s.dustT += dt; if (g.onGround && s.dustT > 0.11) { s.dustT = 0; dust(s.fx, PLAYER_X - 8, g.y, 1); }
       for (const e of g.events.splice(0)) {
+        const pop = (text: string, y: number) => s.pops.push({ x: PLAYER_X + 30, y: Math.max(16, y), text, life: 0 });
         if (e.kind === 'jump') dust(s.fx, PLAYER_X - 4, g.y, 4);
         else if (e.kind === 'air') { ring(s.fx, PLAYER_X, g.y - 18); navigator.vibrate?.(8); }
-        else { s.pops.push({ x: PLAYER_X + 30, y: Math.max(16, e.y - 54), text: `Close! +${CLOSE_BONUS}`, life: 0 }); navigator.vibrate?.(12); }
+        else if (e.kind === 'close') { pop(`Close! +${CLOSE_BONUS}`, e.y - 54); navigator.vibrate?.(12); }
+        else if (e.kind === 'pick') sparkle(s.fx, e.x + 6, e.y, GOLD, 5);
+        else if (e.kind === 'perfect') { pop(`Perfect! +${PERFECT_BONUS}`, e.y - 62); sparkle(s.fx, PLAYER_X, g.y - 20, GOLD, 14, 110); navigator.vibrate?.(15); }
+        else if (e.kind === 'power') { pop(e.power === 'shield' ? 'Shield!' : 'Magnet!', g.y - 56); sparkle(s.fx, PLAYER_X, g.y - 20, e.power === 'shield' ? BLUE : ['#ff6e60', '#ffd0ca'], 12, 100); navigator.vibrate?.(10); }
+        else { pop('Saved!', g.y - 56); sparkle(s.fx, PLAYER_X, g.y - 20, BLUE, 18, 130); s.shake = Math.max(s.shake, 0.5); navigator.vibrate?.(20); }
       }
       for (const p of s.pops) { p.life += dt; p.y -= 18 * dt; }
       s.pops = s.pops.filter((p) => p.life < POP_LIFE);
       updateParticles(s.fx, dt);
       setScore((v) => (v === g.score ? v : g.score));
+      const mg = Math.ceil(g.magnet);
+      setHud((h) => (h.picks === g.picks && h.shield === g.shield && h.magnet === mg ? h : { picks: g.picks, shield: g.shield, magnet: mg }));
+      s.shake = Math.max(0, s.shake - dt * 3.5);
       if (g.over) {
         burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1;
         overAt.current = now; setPhase('over');
@@ -385,6 +438,16 @@ export default function Play() {
             <div className="pointer-events-none absolute left-3 top-3 flex items-baseline gap-2" style={{ textShadow: '0 2px 0 rgba(20,10,20,0.75), 0 0 10px rgba(20,10,20,0.5)' }} aria-live="polite">
               <span className="display text-4xl sm:text-5xl" data-testid="score">{score}</span><span className="label">m</span>
             </div>
+            {phase !== 'ready' && (
+              <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-end gap-1" style={{ textShadow: '0 2px 0 rgba(20,10,20,0.75), 0 0 10px rgba(20,10,20,0.5)' }} data-testid="hud">
+                <span className="flex items-center gap-1.5">
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M8 15C3 11 2 5 8 1c6 4 5 10 0 14z" fill="#ffd23f" stroke="#a56d00" strokeWidth="1" /></svg>
+                  <span className="display text-2xl sm:text-3xl" data-testid="picks" aria-label="Guitar picks collected">{hud.picks}</span>
+                </span>
+                {hud.shield && <span className="label text-[#7fd8ff]" data-testid="hud-shield">Shield</span>}
+                {hud.magnet > 0 && <span className="label text-[#ff8a7a]" data-testid="hud-magnet">Magnet {hud.magnet}s</span>}
+              </div>
+            )}
             {phase === 'ready' && (
               <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)' }}>
                 <p className="display animate-pulse text-2xl text-white">Tap to run and jump</p>
@@ -398,6 +461,7 @@ export default function Play() {
                   <p className="label text-blood-bright">{game.current.cause === 'fall' ? 'Fell' : 'Tripped'}</p>
                   <p className="display mt-1 text-5xl sm:text-6xl">{score}<span className="label ml-2">m</span></p>
                   <p className="label mt-1">{score > 0 && score >= best ? 'New best' : `Best ${best}`}</p>
+                  <p className="label mt-1 text-[#ffd23f]">{hud.picks} {hud.picks === 1 ? 'pick' : 'picks'}</p>
                   <button type="button" autoFocus onClick={begin} className="btn-red mt-4 w-full">Again</button>
                   <div className="mt-2 flex gap-2">
                     <button type="button" onClick={copy} className="btn-ghost flex-1 whitespace-nowrap px-2">{copied ? 'Copied' : 'Copy score'}</button>
@@ -408,7 +472,7 @@ export default function Play() {
             )}
           </div>
           <p className="flex items-center gap-3 text-sm text-bone-dim"><Sprite member={member} size={2} /><span><strong className="text-white">{member.name}</strong> · best {best} m</span></p>
-          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres. Everyone runs and jumps the same, so pick whoever you like.</p>
+          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. A shield takes one hit and a magnet pulls picks in. Everyone runs and jumps the same, so pick whoever you like.</p>
         </div>
       )}
     </main>

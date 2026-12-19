@@ -1,17 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import {
   createGame, step, jump, release, timeToLand, floorAt, tAir, MEMBERS, GROUND, PLAYER_X, APEX, speedFor, BUFFER, MIN_JUMP_V, CEILING, CLOSE_BONUS,
-  TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, type Game, type Platform, type Obstacle,
+  TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, PICK_VALUE, PERFECT_BONUS, MAGNET_TIME, PROTECT_TIME, type Game, type Platform, type Obstacle, type Pickup,
 } from '@/lib/game';
 
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 
 /** One endless flat platform and no gear: the old plain stage. */
 function flat(g: Game) {
-  g.platforms = [{ x: -100, w: 1e7, top: GROUND, kind: 'deck' }]; g.obstacles = []; g.nextX = 1e12; g.lastTop = GROUND;
+  g.platforms = [{ x: -100, w: 1e7, top: GROUND, kind: 'deck' }]; g.obstacles = []; g.pickups = []; g.nextX = 1e12; g.lastTop = GROUND;
 }
 function world(g: Game, platforms: Platform[], obstacles: Obstacle[] = []) {
-  g.platforms = platforms; g.obstacles = obstacles; g.nextX = 1e12;
+  g.platforms = platforms; g.obstacles = obstacles; g.pickups = []; g.nextX = 1e12;
 }
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 60 && !g.over; i++) step(g, 1 / 60); };
 
@@ -263,6 +263,126 @@ describe('stage hop engine', () => {
       }
       expect([...kinds].sort()).toEqual(['deck', 'roof', 'truss']);
       expect(Math.max(...tops) - Math.min(...tops)).toBeGreaterThan(50);
+    });
+  });
+
+
+  describe('pickups', () => {
+    const pick = (x: number, y: number, grp = { left: 1, n: 1 }): Pickup => ({ x, y, kind: 'pick', grp });
+    const addRow = (g: Game, xs: number[], y: number) => { const grp = { left: xs.length, n: xs.length }; for (const x of xs) g.pickups.push(pick(x, y, grp)); };
+
+    it('collects a guitar pick you run through, for metres, and only once', () => {
+      const g = createGame(seeded()); flat(g);
+      g.pickups = [pick(PLAYER_X + 40, GROUND - 16)];
+      const before = g.bonus;
+      run(g, 1);
+      expect(g.picks).toBe(1);
+      expect(g.bonus - before).toBe(PICK_VALUE);                         // a single pick is not a perfect row
+      expect(g.pickups).toHaveLength(0);
+    });
+
+    it('needs a jump for a pick up in the air, and a high pick is out of reach on the ground', () => {
+      const miss = createGame(seeded()); flat(miss);
+      miss.pickups = [pick(PLAYER_X + 40, GROUND - 70)];
+      run(miss, 1);
+      expect(miss.picks).toBe(0);
+      const got = createGame(seeded()); flat(got);
+      got.pickups = [pick(PLAYER_X + 60, GROUND - 70)];
+      jump(got); run(got, 1);
+      expect(got.picks).toBe(1);
+    });
+
+    it('pays a perfect bonus for a whole row, and none if one is missed', () => {
+      const full = createGame(seeded()); flat(full);
+      addRow(full, [PLAYER_X + 30, PLAYER_X + 50, PLAYER_X + 70], GROUND - 16);
+      const before = full.bonus;
+      run(full, 1);
+      expect(full.picks).toBe(3);
+      expect(full.bonus - before).toBe(3 * PICK_VALUE + PERFECT_BONUS);
+      expect(full.events.some((e) => e.kind === 'perfect')).toBe(true);
+
+      const part = createGame(seeded()); flat(part);
+      addRow(part, [PLAYER_X + 30, PLAYER_X + 50, PLAYER_X + 70], GROUND - 16);
+      part.pickups[1].y = GROUND - 90;                                  // one out of reach
+      run(part, 1);
+      expect(part.picks).toBe(2);
+      expect(part.events.some((e) => e.kind === 'perfect')).toBe(false);
+    });
+
+    it('lets the magnet pull in picks that are just out of reach, for a limited time', () => {
+      const near = () => { const g = createGame(seeded()); flat(g); g.pickups = [pick(PLAYER_X + 50, GROUND - 60)]; return g; };
+      const plain = near(); run(plain, 1);
+      expect(plain.picks).toBe(0);
+      const mag = near(); mag.magnet = MAGNET_TIME; run(mag, 1);
+      expect(mag.picks).toBe(1);
+      const spent = createGame(seeded()); flat(spent);
+      spent.magnet = MAGNET_TIME; run(spent, MAGNET_TIME + 1);
+      expect(spent.magnet).toBe(0);
+    });
+
+    it('picks up a shield and a magnet', () => {
+      const g = createGame(seeded()); flat(g);
+      g.pickups = [{ x: PLAYER_X + 30, y: GROUND - 16, kind: 'shield', grp: { left: 1, n: 1 } }, { x: PLAYER_X + 60, y: GROUND - 16, kind: 'magnet', grp: { left: 1, n: 1 } }];
+      run(g, 1);
+      expect(g.shield).toBe(true);
+      expect(g.magnet).toBeGreaterThan(MAGNET_TIME - 1.2);
+      expect(g.events.filter((e) => e.kind === 'power')).toHaveLength(2);
+    });
+
+    it('lets the shield take one hit from gear, then protects you briefly, then is gone', () => {
+      const g = createGame(seeded()); flat(g);
+      g.shield = true;
+      g.obstacles = [{ x: PLAYER_X + 30, w: 22, h: 26, kind: 'amp', base: GROUND }, { x: PLAYER_X + 55, w: 22, h: 26, kind: 'amp', base: GROUND }];
+      run(g, 0.5);
+      expect(g.over).toBe(false);                                       // passed through the first, and the second while protected
+      expect(g.shield).toBe(false);
+      expect(g.events.some((e) => e.kind === 'saved')).toBe(true);
+      run(g, PROTECT_TIME + 0.2);
+      g.obstacles = [{ x: PLAYER_X + 20, w: 22, h: 26, kind: 'amp', base: GROUND }];
+      run(g, 1);
+      expect(g.over).toBe(true); expect(g.cause).toBe('hit');           // no shield left
+    });
+
+    it('lets the shield lift you up the side of a higher platform, but not out of a gap', () => {
+      const wall = createGame(seeded()); world(wall, [{ x: -100, w: 200, top: GROUND, kind: 'deck' }, { x: 100, w: 1e6, top: 100, kind: 'roof' }]);
+      wall.shield = true;
+      run(wall, 2);
+      expect(wall.over).toBe(false); expect(wall.y).toBe(100);
+      const fall = createGame(seeded()); world(fall, [{ x: -100, w: 200, top: GROUND, kind: 'deck' }]);
+      fall.shield = true;
+      run(fall, 3);
+      expect(fall.over).toBe(true); expect(fall.cause).toBe('fall');
+    });
+
+    it('collects the arcs the world builds, with a well-timed jump', () => {
+      let picks = 0;
+      for (const seed of [31, 32, 33]) {
+        const { g } = playWithBot(seed, 60);
+        picks += g.picks;
+        expect(g.over).toBe(false);
+        expect(g.picks).toBeGreaterThan(15);
+      }
+      expect(picks).toBeGreaterThan(60);
+    });
+
+    it('only places pickups where they can be reached, in groups that count right, and never on a platform edge or in a wall', () => {
+      const kinds = new Set<string>();
+      for (const seed of [41, 42, 43, 44, 45, 46, 47, 48]) {
+        const g = createGame(seeded(seed)); const bot = makeBot();
+        const seen = new Set<Pickup>(); const groups = new Map<Pickup['grp'], number>();
+        for (let i = 0; i < 60 * 60 && !g.over; i++) {
+          for (const k of g.pickups) if (!seen.has(k)) {
+            seen.add(k); kinds.add(k.kind); groups.set(k.grp, (groups.get(k.grp) ?? 0) + 1);
+            expect(k.y).toBeGreaterThanOrEqual(14); expect(k.y).toBeLessThanOrEqual(TOP_MAX);
+            // a pick must not sit inside a piece of gear
+            for (const o of g.obstacles) expect(k.x > o.x - 2 && k.x < o.x + o.w + 2 && k.y > o.base - o.h - 2 && k.y < o.base).toBe(false);
+          }
+          bot(g); step(g, 1 / 60);
+        }
+        for (const [grp, n] of groups) expect(grp.left).toBeLessThanOrEqual(n);
+        expect(g.over).toBe(false);
+      }
+      expect([...kinds].sort()).toEqual(['magnet', 'pick', 'shield']);
     });
   });
 
