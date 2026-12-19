@@ -1,5 +1,6 @@
 import emilyUrl from '@/assets/runner/emily.png';
 import bradUrl from '@/assets/runner/brad.png';
+import joeUrl from '@/assets/runner/joe.png';
 import mikeUrl from '@/assets/runner/mike.png';
 
 /** Painted run-cycle strips. Members without one are drawn by code in sprites.ts. */
@@ -8,6 +9,7 @@ export interface Sheet { url: string; cellW: number; cellH: number; runFrames: n
 export const SHEETS: Record<string, Sheet> = {
   emily: { url: emilyUrl, cellW: 110, cellH: 168, runFrames: 6, jumpFrame: 6, heightUnits: 46 },
   brad: { url: bradUrl, cellW: 110, cellH: 168, runFrames: 6, jumpFrame: 6, heightUnits: 46 },
+  joe: { url: joeUrl, cellW: 110, cellH: 168, runFrames: 6, jumpFrame: 6, heightUnits: 46 },
   mike: { url: mikeUrl, cellW: 110, cellH: 168, runFrames: 6, jumpFrame: 6, heightUnits: 46 },
 };
 

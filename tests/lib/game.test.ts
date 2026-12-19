@@ -85,6 +85,6 @@ describe('stage hop engine', () => {
   it('gives every member the same abilities: only looks differ', () => {
     expect(MEMBERS).toHaveLength(6);
     expect(new Set(MEMBERS.map((m) => Object.keys(m).sort().join(','))).size).toBe(1);
-    expect(MEMBERS.map((m) => m.name)).toEqual(['Mike', 'Brad', 'Joe', 'Dave', 'Emily', 'Colin']);
+    expect(MEMBERS.map((m) => m.name)).toEqual(['Mike', 'Brad', 'Mr Hahn', 'Dave', 'Emily', 'Colin']);
   });
 });

@@ -95,7 +95,7 @@ const SKIN = '#e2b890';
 export const MEMBERS: Member[] = [
   { id: 'mike',  name: 'Mike',  role: 'Vocals · rhythm guitar', hairStyle: 'spiky', hair: '#18120d', skin: SKIN, beard: false, glasses: false, sleeves: false, shirt: '#26262b', accent: '#d62828', pants: '#14141a' },
   { id: 'brad',  name: 'Brad',  role: 'Lead guitar',            hairStyle: 'short', hair: '#17120e', skin: SKIN, beard: false, glasses: true,  sleeves: false, shirt: '#6b1a1a', accent: '#e9e6df', pants: '#1a1a22' },
-  { id: 'joe',   name: 'Joe',   role: 'Turntables',             hairStyle: 'cap',   hair: '#22201c', skin: SKIN, beard: true,  glasses: false, sleeves: false, shirt: '#3a3f4a', accent: '#d62828', pants: '#16161c' },
+  { id: 'joe',   name: 'Mr Hahn',   role: 'Turntables',             hairStyle: 'cap',   hair: '#22201c', skin: SKIN, beard: true,  glasses: false, sleeves: false, shirt: '#3a3f4a', accent: '#d62828', pants: '#16161c' },
   { id: 'dave',  name: 'Dave',  role: 'Bass',                   hairStyle: 'long',  hair: '#2a2018', skin: SKIN, beard: true,  glasses: false, sleeves: true,  shirt: '#1f3a2e', accent: '#e9e6df', pants: '#15151a' },
   { id: 'emily', name: 'Emily', role: 'Vocals',                 hairStyle: 'long',  hair: '#8a6a3b', skin: SKIN, beard: false, glasses: false, sleeves: true,  shirt: '#2b2b33', accent: '#d62828', pants: '#18181e' },
   { id: 'colin', name: 'Colin', role: 'Drums',                  hairStyle: 'bandana', hair: '#3a2a1c', skin: SKIN, beard: true, glasses: false, sleeves: false, shirt: '#4a3a1a', accent: '#e9e6df', pants: '#1a1a20' },

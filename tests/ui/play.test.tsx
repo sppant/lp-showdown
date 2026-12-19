@@ -18,7 +18,7 @@ describe('Stage Hop page', () => {
     renderIt();
     const picker = screen.getByTestId('member-picker');
     expect(within(picker).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(
-      ['Mike', 'Brad', 'Joe', 'Dave', 'Emily', 'Colin'].map((n) => `Play as ${n}`));
+      ['Mike', 'Brad', 'Mr Hahn', 'Dave', 'Emily', 'Colin'].map((n) => `Play as ${n}`));
   });
 
   it('shows the stage for the chosen member, with their saved best, and a way to change', async () => {
