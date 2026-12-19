@@ -28,17 +28,17 @@ beforeEach(() => {
 });
 const renderIt = () => render(<MemoryRouter><Play /></MemoryRouter>);
 
-describe("Stage Hop daily run", () => {
-  it("shows today's board with nicknames and members, and offers today's run and a free run", async () => {
+describe('Stage Hop daily run', () => {
+  it("shows today's board with nicknames and members, and only one way to play: today's ranked run", async () => {
     renderIt();
     const b = await screen.findByTestId('game-board');
     expect(within(b).getByText('NeonEcho01')).toBeInTheDocument();
     expect(within(b).getByText('Mr Hahn')).toBeInTheDocument();                    // member ids show as names
     expect(within(b).getByText(/3 runners/)).toBeInTheDocument();
     expect(within(b).getByText(/your nickname is LoudRiff12/i)).toBeInTheDocument();
-    const modes = screen.getByRole('group', { name: /game mode/i });
-    expect(within(modes).getByRole('button', { name: /today's run/i })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(modes).getByRole('button', { name: /free run/i })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText(/everyone runs the same stage today/i)).toBeInTheDocument();
+    expect(screen.queryByText(/free run/i)).not.toBeInTheDocument();                  // there is no unranked mode
+    expect(screen.queryByRole('group', { name: /game mode/i })).not.toBeInTheDocument();
   });
 
   it('says so when nobody has posted yet', async () => {
@@ -47,13 +47,24 @@ describe("Stage Hop daily run", () => {
     expect(await screen.findByText(/be the first/i)).toBeInTheDocument();
   });
 
-  it('offers no daily run, and plays as before, when the server cannot be reached', async () => {
-    api.getGameBoard.mockRejectedValue(new Error('NOT_CONFIGURED'));
+  it('does not let you play without the server: it says so and offers to try again, and then works', async () => {
+    api.getGameBoard.mockRejectedValueOnce(new Error('NETWORK'));
     renderIt();
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Play as Mike' }));
-    expect(screen.queryByRole('group', { name: /game mode/i })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('daily-note')).not.toBeInTheDocument();
-    expect(screen.getByText(/tap to run and jump/i)).toBeInTheDocument();
+    expect(await screen.findByText(/today's run is not available right now/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play as Mike' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByRole('button', { name: 'Play as Mike' })).toBeInTheDocument();
+    expect(api.getGameBoard).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a loading message until today\'s board arrives', async () => {
+    let done: (b: GameBoard) => void = () => undefined;
+    api.getGameBoard.mockReturnValue(new Promise<GameBoard>((r) => { done = r; }));
+    renderIt();
+    expect(screen.getByText(/loading today's stage/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play as Mike' })).not.toBeInTheDocument();
+    done(board());
+    expect(await screen.findByRole('button', { name: 'Play as Mike' })).toBeInTheDocument();
   });
 
   it('starts a ranked run on the server for the chosen member and day, then posts the score and shows your rank', async () => {
@@ -74,18 +85,17 @@ describe("Stage Hop daily run", () => {
     expect(await screen.findByTestId('rank')).toHaveTextContent('You are #4 today');
   }, 15000);
 
-  it('does not start or post anything in a free run', async () => {
+  it('makes every run a ranked one: Again starts another run on the server and the best of the day is kept by the server', async () => {
     renderIt();
     const user = userEvent.setup();
     await screen.findByTestId('game-board');
-    await user.click(screen.getByRole('button', { name: /free run/i }));
     await user.click(screen.getByRole('button', { name: 'Play as Colin' }));
-    expect(screen.queryByTestId('daily-note')).not.toBeInTheDocument();
     await user.keyboard(' ');
     await screen.findByTestId('game-over', {}, { timeout: 9000 });
-    expect(api.startGameRun).not.toHaveBeenCalled(); expect(api.submitGameScore).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('rank')).not.toBeInTheDocument();
-  }, 15000);
+    await user.click(screen.getByRole('button', { name: /again/i }));
+    await waitFor(() => expect(api.startGameRun).toHaveBeenCalledTimes(2));
+    expect(api.startGameRun).toHaveBeenLastCalledWith('colin', '2026-12-19');
+  }, 20000);
 
   it('says the run was not posted when the server refuses it, and still shows the score', async () => {
     api.submitGameScore.mockRejectedValue(new Error('IMPOSSIBLE_SCORE'));

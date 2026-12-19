@@ -357,9 +357,8 @@ export default function Play() {
   const [best, setBest] = useState(auth.gameBest ?? 0);
   const [copied, setCopied] = useState(false);
   const [board, setBoard] = useState<GameBoard | null>(null);
-  const [mode, setMode] = useState<'daily' | 'free'>('daily');
+  const [boardState, setBoardState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [rank, setRank] = useState<Rank>({ status: 'none' });
-  const ranked = useRef(false);                        // is the run on screen a ranked daily run?
   const runP = useRef<Promise<string> | null>(null);   // the server's id for that run, once it has been started
   const [hud, setHud] = useState({ picks: 0, shield: false, magnet: 0, slow: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -367,8 +366,12 @@ export default function Play() {
   const scene = useRef<Scene>({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0 });
   const overAt = useRef(0);
 
-  // Today's board (and with it the day that seeds the shared stage). If the server cannot be reached, the daily run is simply not offered.
-  useEffect(() => { let live = true; getGameBoard().then((b) => { if (live) setBoard(b); }).catch(() => undefined); return () => { live = false; }; }, []);
+  // Every run is today's ranked run, so the game needs today's board first: it also carries the day that seeds the shared stage.
+  const loadBoard = useCallback(() => {
+    setBoardState('loading');
+    return getGameBoard().then((b) => { setBoard(b); setBoardState('ready'); }).catch(() => setBoardState('error'));
+  }, []);
+  useEffect(() => { void loadBoard(); }, [loadBoard]);
   useEffect(() => { if (auth.gameBest && auth.gameBest > best) setBest(auth.gameBest); }, [auth.gameBest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The stage is drawn at the screen's real resolution (a whole multiple of the 300x220 world), so painted art stays sharp
@@ -399,19 +402,17 @@ export default function Play() {
   }, [phase, view.w]);
   useEffect(() => { draw(); }, [px, draw]);
   const resetScene = () => { scene.current = { fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0 }; };
-  const dailyOn = mode === 'daily' && !!board;
   const begin = useCallback(() => {
     // A daily run is the same stage for everyone today. The server is told when it starts, so it can check the score when it ends.
-    ranked.current = dailyOn; runP.current = null; setRank({ status: 'none' });
-    game.current = dailyOn && board ? createDailyGame(board.day) : createGame();
-    if (dailyOn && board) {
-      const day = board.day;
-      runP.current = Promise.resolve().then(() => auth.ensureSession?.()).then(() => startGameRun(member.id, day));
-      runP.current.catch(() => undefined);
-    }
+    if (!board) return;
+    runP.current = null; setRank({ status: 'none' });
+    game.current = createDailyGame(board.day);
+    const day = board.day;
+    runP.current = Promise.resolve().then(() => auth.ensureSession?.()).then(() => startGameRun(member.id, day));
+    runP.current.catch(() => undefined);
     resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setCopied(false); setPhase('play');
-  }, [dailyOn, board, member.id, auth]); // eslint-disable-line react-hooks/exhaustive-deps
-  const choose = (m: Member) => { setMember(m); game.current = dailyOn && board ? createDailyGame(board.day) : createGame(); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('ready'); };
+  }, [board, member.id, auth]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (m: Member) => { if (!board) return; setMember(m); game.current = createDailyGame(board.day); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('ready'); };
 
   // Start loading the painted layers as soon as the page opens, and keep the idle stage fresh until they arrive.
   useEffect(() => { stageReady(); }, []);
@@ -461,12 +462,12 @@ export default function Play() {
         burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1;
         overAt.current = now; setPhase('over');
         navigator.vibrate?.(25);
-        if (ranked.current && runP.current && g.score > 0) {
+        if (runP.current && g.score > 0) {
           setRank({ status: 'posting' });
           const secs = Math.max(0.1, Math.floor(g.time * 100) / 100);
           runP.current.then((id) => submitGameScore(id, g.score, g.picks, secs))
             .then((b) => { setBoard(b); setRank({ status: 'ranked', rank: b.mine?.rank }); })
-            .catch((e: unknown) => { setRank({ status: 'unranked' }); if (String((e as Error)?.message ?? e).includes('WRONG_DAY')) getGameBoard().then(setBoard).catch(() => undefined); });
+            .catch((e: unknown) => { setRank({ status: 'unranked' }); if (String((e as Error)?.message ?? e).includes('WRONG_DAY')) void loadBoard(); });
         }
         if (g.score > best) { setBest(g.score); Promise.resolve().then(() => auth.saveGameBest(g.score)).catch(() => undefined); }
         draw();
@@ -524,7 +525,7 @@ export default function Play() {
   }, [tap, phase, begin]);
 
   async function copy() {
-    const text = `I ran ${score} m as ${member.name} in ${ranked.current ? "today's " : ''}LP Showdown's Stage Hop${ranked.current && rank.rank ? ` (#${rank.rank} today)` : ''}. Beat that: ${window.location.origin}${import.meta.env.BASE_URL}play`;
+    const text = `I ran ${score} m as ${member.name} in today's LP Showdown Stage Hop${rank.rank ? ` (#${rank.rank} today)` : ''}. Beat that: ${window.location.origin}${import.meta.env.BASE_URL}play`;
     try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
   }
 
@@ -534,26 +535,22 @@ export default function Play() {
         <>
           <p className="label text-blood-bright">Mini game · one tap</p>
           <h1 className="display mt-2 text-5xl sm:text-7xl">Stage Hop</h1>
-          <p className="mt-3 max-w-xl text-bone-dim">Pick a member and run the rooftops of the stage. Tap anywhere to jump over the gear, across the gaps and up onto higher platforms. Bounce off pads, hop across loose planks. How far can you get?</p>
+          <p className="mt-3 max-w-xl text-bone-dim">Pick a member and run the rooftops of the stage. Tap anywhere to jump over the gear, across the gaps and up onto higher platforms. Bounce off pads, hop across loose planks. How far can you get today?</p>
         </>
       ) : <h1 className="display text-4xl sm:text-5xl">Stage Hop</h1>}
 
       {phase === 'pick' ? (
         <div className="mt-8" data-testid="member-picker">
-          {board && (
-            <div className="mb-6" role="group" aria-label="Game mode">
-              <p className="label">Mode</p>
-              <div className="mt-3 grid max-w-xl grid-cols-2 gap-3">
-                {([['daily', "Today's run", 'The same stage for everyone. Your best score goes on today\'s board.'], ['free', 'Free run', 'A random stage every time. Just for fun, not ranked.']] as const).map(([id, title, text]) => (
-                  <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
-                    className={`border p-3 text-left ${mode === id ? 'border-blood-bright bg-white/10' : 'border-white/10 bg-white/[0.02] hover:border-white/30'}`}>
-                    <span className="display block text-2xl">{title}</span><span className="label block normal-case tracking-normal text-bone-mute">{text}</span>
-                  </button>
-                ))}
-              </div>
+          {boardState === 'loading' && <p className="text-bone-dim" role="status">Loading today&apos;s stage…</p>}
+          {boardState === 'error' && (
+            <div className="max-w-xl border border-white/10 bg-white/[0.02] p-4" role="alert">
+              <p className="display text-2xl">Today&apos;s run is not available right now</p>
+              <p className="mt-2 text-sm text-bone-dim">Every run is today&apos;s ranked run, so Stage Hop needs a connection to today&apos;s board. Check your connection and try again.</p>
+              <button type="button" onClick={() => void loadBoard()} className="btn-red mt-4 px-5 py-3">Try again</button>
             </div>
           )}
-          <p className="label">Choose your member</p>
+          {board && <div className="mb-6 max-w-xl"><p className="label text-[#ffd23f]">Today&apos;s run</p><p className="mt-1 text-sm text-bone-dim">Everyone runs the same stage today. Your best score goes on today&apos;s board.</p></div>}
+          {board && <><p className="label">Choose your member</p>
           <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {MEMBERS.map((m) => (
               <li key={m.id}>
@@ -564,7 +561,7 @@ export default function Play() {
               </li>
             ))}
           </ul>
-          {board && <div className="mt-8"><Board board={board} limit={10} /></div>}
+          <div className="mt-8"><Board board={board} limit={10} /></div></>}
         </div>
       ) : (
         <div className="mt-4 flex flex-col items-center gap-4" data-testid="stage">
@@ -589,7 +586,7 @@ export default function Play() {
               <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)' }}>
                 <p className="display animate-pulse text-2xl text-white">Tap to run and jump</p>
                 <p className="label mt-1 text-bone">Hold to jump higher · tap again in the air to jump twice</p>
-                {dailyOn && <p className="label mt-1 text-[#ffd23f]" data-testid="daily-note">Today&apos;s run · same stage for everyone</p>}
+                <p className="label mt-1 text-[#ffd23f]" data-testid="daily-note">Today&apos;s run · same stage for everyone</p>
               </div>
             )}
             {phase === 'play' && score < 25 && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center label whitespace-nowrap text-white" style={{ textShadow: '0 1px 0 #000, 0 0 6px #000, 0 0 12px #000' }}>Hold = higher · air tap = 2nd jump</p>}
@@ -612,7 +609,7 @@ export default function Play() {
               </div>
             )}
           </div>
-          {board && ((phase === 'ready' && dailyOn) || (phase === 'over' && ranked.current)) && <Board board={board} limit={5} />}
+          {board && (phase === 'ready' || phase === 'over') && <Board board={board} limit={5} />}
           <p className="flex items-center gap-3 text-sm text-bone-dim"><Sprite member={member} size={2} /><span><strong className="text-white">{member.name}</strong> · best {best} m</span></p>
           <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. Bounce pads throw you high, so ride one and grab the arc above it. Loose planks in a wide gap fall soon after you land, so keep moving. A shield takes one hit, a magnet pulls picks in and the spotlight slows the stage for a few seconds. Everyone runs and jumps the same, so pick whoever you like.</p>
         </div>
