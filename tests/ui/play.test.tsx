@@ -44,7 +44,8 @@ describe('Stage Hop page', () => {
     renderIt();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Play as Colin' }));
     expect(screen.getByText(/follow the arcs of guitar picks/i)).toBeInTheDocument();
-    expect(screen.getByText(/a shield takes one hit and a magnet pulls picks in/i)).toBeInTheDocument();
+    expect(screen.getByText(/a shield takes one hit, a magnet pulls picks in and the spotlight slows the stage/i)).toBeInTheDocument();
+    expect(screen.getByText(/bounce pads throw you high/i)).toBeInTheDocument();
     expect(screen.queryByTestId('hud')).not.toBeInTheDocument();           // not on the ready screen
     fireEvent.keyDown(window, { key: ' ' });                                // the first tap starts the run
     expect(await screen.findByTestId('picks')).toHaveTextContent('0');

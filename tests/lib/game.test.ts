@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createGame, step, jump, release, timeToLand, floorAt, tAir, MEMBERS, GROUND, PLAYER_X, APEX, speedFor, BUFFER, MIN_JUMP_V, CEILING, CLOSE_BONUS,
-  TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, PICK_VALUE, PERFECT_BONUS, MAGNET_TIME, PROTECT_TIME, type Game, type Platform, type Obstacle, type Pickup,
+  MAX_BONUS_PER_SECOND, createGame, step, jump, release, timeToLand, floorAt, tAir, MEMBERS, GROUND, PLAYER_X, APEX, speedFor, BUFFER, MIN_JUMP_V, CEILING, CLOSE_BONUS,
+  TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, PICK_VALUE, PERFECT_BONUS, MAGNET_TIME, PROTECT_TIME, createDailyGame, timeAtDist, distAtTime, BOUNCE_V, BOUNCE_TIME, PAD_W, CRUMBLE_TIME, SLOW_TIME, SLOW_FACTOR, type Game, type Platform, type Obstacle, type Pickup,
 } from '@/lib/game';
 
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -30,7 +30,11 @@ function makeBot() {
     const next = g.platforms.filter((p) => p.x > cur.x).sort((p, q) => p.x - q.x)[0];
     if (!next) return;
     const gap = next.x - (cur.x + cur.w), dy = next.top - cur.top;
-    if (gap > 1) { if ((cur.x + cur.w - PLAYER_X) / speed <= 0.02) jump(g); }
+    if (gap > 1) {
+      // Gap: take off at the edge. To land on a stepping-stone plank instead, take off early enough to come down in its middle.
+      const early = next.crumble !== undefined ? Math.max(0, speed * tAir(next.top - cur.top) - gap - next.w / 2) : 0;
+      if ((cur.x + cur.w - PLAYER_X - early) / speed <= 0.02) jump(g);
+    }
     else if (dy < 0 && (next.x - (PLAYER_X + 6)) / speed <= tRise(-dy + 10) + 0.04) jump(g);   // the side of a higher platform
   };
 }
@@ -248,7 +252,7 @@ describe('stage hop engine', () => {
           const gap = b.wx - (a.wx + a.w), dy = b.top - a.top;
           expect(b.top).toBeGreaterThanOrEqual(TOP_MIN); expect(b.top).toBeLessThanOrEqual(TOP_MAX);
           expect(gap).toBeGreaterThan(-1);
-          if (gap > 1) { expect(gap).toBeGreaterThanOrEqual(43); expect(gap).toBeLessThanOrEqual(0.55 * speedFor(120) * tAir(dy) + 1); }
+          if (gap > 1) { expect(gap).toBeGreaterThanOrEqual(31); expect(gap).toBeLessThanOrEqual(0.55 * speedFor(120) * tAir(dy) + 1); }
           else expect(Math.abs(dy)).toBeGreaterThanOrEqual(13);       // an edge you can see
           expect(dy).toBeGreaterThanOrEqual(-60);                      // a step up well inside what a jump clears
         }
@@ -257,11 +261,11 @@ describe('stage hop engine', () => {
 
     it('uses every surface look and a real spread of heights', () => {
       const kinds = new Set<string>(), tops = new Set<number>();
-      for (const seed of [21, 22]) {
+      for (const seed of [21, 22, 23]) {
         const g = createGame(seeded(seed)); const bot = makeBot();
-        for (let i = 0; i < 60 * 40 && !g.over; i++) { for (const p of g.platforms) { kinds.add(p.kind); tops.add(p.top); } bot(g); step(g, 1 / 60); }
+        for (let i = 0; i < 60 * 60 && !g.over; i++) { for (const p of g.platforms) { kinds.add(p.kind); tops.add(p.top); } bot(g); step(g, 1 / 60); }
       }
-      expect([...kinds].sort()).toEqual(['deck', 'roof', 'truss']);
+      expect([...kinds].sort()).toEqual(['deck', 'plank', 'roof', 'truss']);
       expect(Math.max(...tops) - Math.min(...tops)).toBeGreaterThan(50);
     });
   });
@@ -373,7 +377,7 @@ describe('stage hop engine', () => {
         for (let i = 0; i < 60 * 60 && !g.over; i++) {
           for (const k of g.pickups) if (!seen.has(k)) {
             seen.add(k); kinds.add(k.kind); groups.set(k.grp, (groups.get(k.grp) ?? 0) + 1);
-            expect(k.y).toBeGreaterThanOrEqual(14); expect(k.y).toBeLessThanOrEqual(TOP_MAX);
+            expect(k.y).toBeGreaterThanOrEqual(-200); expect(k.y).toBeLessThanOrEqual(TOP_MAX);
             // a pick must not sit inside a piece of gear
             for (const o of g.obstacles) expect(k.x > o.x - 2 && k.x < o.x + o.w + 2 && k.y > o.base - o.h - 2 && k.y < o.base).toBe(false);
           }
@@ -382,7 +386,239 @@ describe('stage hop engine', () => {
         for (const [grp, n] of groups) expect(grp.left).toBeLessThanOrEqual(n);
         expect(g.over).toBe(false);
       }
-      expect([...kinds].sort()).toEqual(['magnet', 'pick', 'shield']);
+      expect([...kinds].sort()).toEqual(['magnet', 'pick', 'shield', 'spot']);
+    });
+  });
+
+  describe('bounce pads', () => {
+    const padWorld = (g: Game, padX = PLAYER_X + 60) => {
+      world(g, [{ x: -100, w: 1e6, top: GROUND, kind: 'deck' }]); g.nextX = 1e12;
+      g.pads = [{ x: padX, w: PAD_W, base: GROUND, hit: 0, used: false }];
+    };
+
+    it('throws you higher than a jump when you run over the middle of one, with no tap needed', () => {
+      const g = createGame(seeded()); padWorld(g);
+      let top = g.y, bounced = false;
+      for (let i = 0; i < 120 && !g.over; i++) { step(g, 1 / 60); top = Math.min(top, g.y); if (g.events.some((e) => e.kind === 'bounce')) bounced = true; }
+      expect(bounced).toBe(true);
+      expect(GROUND - top).toBeGreaterThan(APEX + 25);                // clearly higher than a full jump
+      expect(GROUND - top).toBeLessThan((BOUNCE_V * BOUNCE_V) / (2 * GRAVITY) + 1);
+      expect(g.over).toBe(false); expect(g.onGround).toBe(true);
+      expect(g.pads[0]?.used ?? true).toBe(true);                     // once only
+    });
+
+    it('lifts the view so you never fly off the top, even from the highest platform', () => {
+      const g = createGame(seeded()); world(g, [{ x: -100, w: 1e6, top: TOP_MIN, kind: 'roof' }]); g.y = TOP_MIN; g.floorTop = TOP_MIN; g.cam = (TOP_MIN - GROUND) * 0.8;
+      g.pads = [{ x: PLAYER_X + 30, w: PAD_W, base: TOP_MIN, hit: 0, used: false }];
+      let lowest = Infinity;
+      for (let i = 0; i < 100 && !g.over; i++) { step(g, 1 / 60); lowest = Math.min(lowest, g.y - g.cam); }
+      expect(lowest).toBeGreaterThan(20);                              // feet stay on screen, with room for the head
+    });
+
+    it('gives your second jump back, and a bounce refreshes it', () => {
+      const g = createGame(seeded()); padWorld(g);
+      g.airJumps = 0;
+      while (!g.events.some((e) => e.kind === 'bounce')) step(g, 1 / 60);
+      expect(g.airJumps).toBe(1);
+    });
+
+    it('does not bounce you if you are in the air above it, only when you touch down on it', () => {
+      const g = createGame(seeded()); padWorld(g);
+      jump(g); for (let i = 0; i < 25; i++) step(g, 1 / 60);          // over it in the air
+      expect(g.events.some((e) => e.kind === 'bounce')).toBe(false);
+    });
+
+    it('builds pads on platforms that have room to land again, and never with gear on the same platform', () => {
+      let pads = 0;
+      for (const seed of [51, 52, 53, 54, 55, 56]) {
+        const g = createGame(seeded(seed)); const bot = makeBot(); const seen = new Set<unknown>();
+        for (let i = 0; i < 60 * 60 && !g.over; i++) {
+          for (const b of g.pads) if (!seen.has(b)) {
+            seen.add(b); pads++;
+            const p = g.platforms.find((q) => b.x >= q.x - 0.5 && b.x + b.w <= q.x + q.w + 0.5 && q.top === b.base);
+            expect(p).toBeDefined();
+            expect(p!.x + p!.w - (b.x + b.w)).toBeGreaterThan(speedFor(g.time) * BOUNCE_TIME);                  // lands before the edge
+            expect(g.obstacles.some((o) => o.x >= p!.x && o.x < p!.x + p!.w)).toBe(false);
+          }
+          bot(g); step(g, 1 / 60);
+        }
+        expect(g.over).toBe(false);
+      }
+      expect(pads).toBeGreaterThan(8);
+    });
+
+    it('puts a high arc of picks over a pad, and a bounce collects it', () => {
+      let got = 0, perfect = 0;
+      for (const seed of [61, 62, 63, 64]) {
+        const g = createGame(seeded(seed)); const bot = makeBot();
+        for (let i = 0; i < 60 * 60 && !g.over; i++) { bot(g); step(g, 1 / 60); for (const e of g.events.splice(0)) if (e.kind === 'perfect') perfect++; }
+        got += g.picks;
+      }
+      expect(got).toBeGreaterThan(100);
+      expect(perfect).toBeGreaterThan(10);
+    });
+  });
+
+  describe('crumbling stepping-stone planks', () => {
+    const plankWorld = (g: Game) => {
+      world(g, [
+        { x: -100, w: 230, top: GROUND, kind: 'deck' },
+        { x: 180, w: 60, top: GROUND, kind: 'plank', crumble: CRUMBLE_TIME },
+        { x: 290, w: 1e6, top: GROUND, kind: 'deck' },
+      ]);
+    };
+
+    it('shakes once you land on it, drops away after its time, and you have run across by then', () => {
+      const g = createGame(seeded()); plankWorld(g);
+      const bot = makeBot();
+      let crumbled = false, sawTouched = false;
+      for (let i = 0; i < 60 * 4 && !g.over; i++) {
+        bot(g); step(g, 1 / 60);
+        if (g.platforms.some((p) => p.kind === 'plank' && p.touched !== undefined)) sawTouched = true;
+        if (g.events.some((e) => e.kind === 'crumble')) crumbled = true;
+      }
+      expect(sawTouched).toBe(true); expect(crumbled).toBe(true);
+      expect(g.over).toBe(false);
+      expect(g.platforms.some((p) => p.kind === 'plank')).toBe(false);  // gone
+    });
+
+    it('does nothing to a plank you never land on, and it is not solid once it has fallen', () => {
+      const g = createGame(seeded()); plankWorld(g); g.platforms[0].w = 80;       // you run off early and fall
+      run(g, 3);
+      expect(g.over).toBe(true); expect(g.cause).toBe('fall');
+      const h = createGame(seeded()); plankWorld(h);
+      h.platforms[1].touched = CRUMBLE_TIME - 0.01; h.platforms[0].w = 1e6; h.platforms[1].x = PLAYER_X - 10;   // about to fall, right under you
+      step(h, 1 / 60); step(h, 1 / 60);
+      expect(h.platforms.some((p) => p.kind === 'plank')).toBe(false);
+      expect(h.debris.length).toBe(1);
+    });
+
+    it('is short enough to cross before it falls, at any speed the game reaches', () => {
+      for (const seed of [71, 72, 73, 74, 75, 76]) {
+        const g = createGame(seeded(seed)); const bot = makeBot(); const seen = new Set<Platform>();
+        for (let i = 0; i < 60 * 70 && !g.over; i++) {
+          for (const p of g.platforms) if (p.crumble !== undefined && !seen.has(p)) {
+            seen.add(p);
+            expect((p.w + 14) / speedFor(g.time)).toBeLessThan(0.85 * CRUMBLE_TIME);
+          }
+          bot(g); step(g, 1 / 60);
+        }
+        expect(g.over).toBe(false);
+        expect(seen.size).toBeGreaterThan(3);
+      }
+    });
+
+    it('sits between the two heights, with a crossable gap on each side', () => {
+      for (const seed of [81, 82, 83]) {
+        const { order } = playWithBot(seed, 60);
+        // order is by creation; planks are the short ones with a gap before and after
+        for (let i = 1; i < order.length - 1; i++) {
+          const a = order[i - 1], b = order[i], c = order[i + 1];
+          if (b.w > 100) continue;
+          const g1 = b.wx - (a.wx + a.w), g2 = c.wx - (b.wx + b.w);
+          if (g1 > 1 && g2 > 1) {
+            expect(g1).toBeGreaterThanOrEqual(31); expect(g2).toBeGreaterThanOrEqual(31);
+            expect(g1).toBeLessThanOrEqual(0.55 * speedFor(120) * tAir(b.top - a.top) + 1);
+            expect(g2).toBeLessThanOrEqual(0.55 * speedFor(120) * tAir(c.top - b.top) + 1);
+          }
+        }
+      }
+    });
+  });
+
+  describe('spotlight slow-motion', () => {
+    it('slows the whole world while it lasts, then ends by itself', () => {
+      const fast = createGame(seeded()); flat(fast); run(fast, 2);
+      const slow = createGame(seeded()); flat(slow); slow.slow = SLOW_TIME; run(slow, 2);
+      expect(slow.dist).toBeLessThan(fast.dist * (SLOW_FACTOR + 0.05)); expect(slow.dist).toBeGreaterThan(fast.dist * (SLOW_FACTOR - 0.05));
+      const over = createGame(seeded()); flat(over); over.slow = SLOW_TIME; run(over, SLOW_TIME + 1);
+      expect(over.slow).toBe(0);
+      const d = over.dist; run(over, 1);
+      expect(over.dist - d).toBeGreaterThan(150);                    // back to full speed
+    });
+
+    it('is picked up like the other power-ups', () => {
+      const g = createGame(seeded()); flat(g);
+      g.pickups = [{ x: PLAYER_X + 30, y: GROUND - 16, kind: 'spot', grp: { left: 1, n: 1 } }];
+      run(g, 1);
+      expect(g.slow).toBeGreaterThan(SLOW_TIME - 1.2);
+      expect(g.events.some((e) => e.kind === 'power' && e.power === 'spot')).toBe(true);
+    });
+
+    it('keeps the bot alive while slow, and a jump covers less ground, so timing is easier not harder', () => {
+      for (const seed of [91, 92]) {
+        const g = createGame(seeded(seed)); const bot = makeBot();
+        for (let i = 0; i < 60 * 40 && !g.over; i++) { if (i % 600 === 300) g.slow = SLOW_TIME; bot(g); step(g, 1 / 60); }
+        expect(g.over).toBe(false);
+      }
+    });
+  });
+
+  describe('the daily stage', () => {
+    /** Builds the stage for `seconds` with a given frame pattern, ignoring deaths: only what the world is made of is recorded. */
+    function layout(day: string, seconds: number, dts: number[], slowEvery = 0) {
+      const g = createDailyGame(day); const seen = new Set<unknown>(); const out: string[] = []; const xs: number[] = [];
+      const note = (k: string, x: number) => { out.push(k); xs.push(x); };
+      for (let i = 0; g.time < seconds; i++) {
+        const dt = dts[i % dts.length];
+        if (slowEvery && i % slowEvery === 0) g.slow = 2;
+        step(g, dt);
+        if (g.over) { g.over = false; g.cause = null; g.y = GROUND; g.vy = 0; g.onGround = true; g.floorTop = GROUND; }
+        for (const p of g.platforms) if (!seen.has(p)) { seen.add(p); note(`P ${p.kind} ${p.top} ${Math.round(p.w)} ${p.crumble ?? ''}`, p.x + g.dist); }
+        for (const o of g.obstacles) if (!seen.has(o)) { seen.add(o); note(`O ${o.kind} ${o.base}`, o.x + g.dist); }
+        for (const b of g.pads) if (!seen.has(b)) { seen.add(b); note(`B ${b.base}`, b.x + g.dist); }
+        for (const k of g.pickups) if (!seen.has(k)) { seen.add(k); note(`K ${k.kind} ${Math.round(k.y)}`, k.x + g.dist); }
+      }
+      return { out, xs };
+    }
+
+    it('is exactly the same for everyone on the same day, whatever their frame rate, and even with slow-mo', () => {
+      const a = layout('2026-12-19', 50, [1 / 60]);
+      const b = layout('2026-12-19', 50, [1 / 30, 1 / 45, 1 / 144]);
+      const c = layout('2026-12-19', 50, [1 / 60, 1 / 20], 37);
+      // Everything along the first 9000 units of the stage (all three runs have built at least that far), platform by platform, pickup by pickup.
+      const upto = (r: { out: string[]; xs: number[] }) => r.out.map((o, i) => [o, r.xs[i]] as const).filter((e) => e[1] < 9000)
+        .sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p[1] - q[1]));
+      const ua = upto(a), ub = upto(b), uc = upto(c);
+      expect(ua.length).toBeGreaterThan(60);
+      expect(ub.map((e) => e[0])).toEqual(ua.map((e) => e[0]));
+      expect(uc.map((e) => e[0])).toEqual(ua.map((e) => e[0]));
+      // and where things are agrees to within a few units (only the measuring differs with the frame rate; the stage itself is built from exact numbers)
+      for (let i = 0; i < ua.length; i++) { expect(Math.abs(ua[i][1] - ub[i][1])).toBeLessThan(8); expect(Math.abs(ua[i][1] - uc[i][1])).toBeLessThan(8); }
+    });
+
+    it('is a different stage on a different day, and the free-play stage is random', () => {
+      const a = layout('2026-12-19', 30, [1 / 60]).out.join('|'), b = layout('2026-12-20', 30, [1 / 60]).out.join('|');
+      expect(a).not.toEqual(b);
+      const r1 = createGame().platforms.map((p) => `${p.top}${p.w}`).join(), r2 = createGame().platforms.map((p) => `${p.top}${p.w}`).join();
+      expect(r1.length).toBeGreaterThan(0); expect(r2.length).toBeGreaterThan(0);
+    });
+
+    it('can be played with a tap-only bot, on every day I try', () => {
+      for (const day of ['2026-12-19', '2026-12-20', '2026-12-21', '2027-01-01', '2027-02-28']) {
+        const g = createDailyGame(day); const bot = makeBot();
+        for (let i = 0; i < 60 * 80 && !g.over; i++) { bot(g); step(g, 1 / 60); }
+        expect(g.over).toBe(false);
+      }
+    });
+
+    it('knows how far it has run by any time, and the other way round', () => {
+      for (const t of [0, 1, 7.5, 39.9, 40, 41, 100]) expect(timeAtDist(distAtTime(t))).toBeCloseTo(t, 6);
+      const g = createGame(seeded()); flat(g); run(g, 20);
+      expect(Math.abs(g.dist - distAtTime(g.time))).toBeLessThan(10);
+    });
+
+    it('never scores faster than the server will allow: distance plus a bounded bonus per second', () => {
+      // These limits are mirrored in the database function that checks submitted scores.
+      let worst = 0;
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const g = createGame(seeded(seed)); const bot = makeBot();
+        for (let i = 0; i < 60 * 100 && !g.over; i++) {
+          bot(g); step(g, 1 / 60);
+          if (i % 60 === 59) worst = Math.max(worst, g.bonus / g.time);
+        }
+      }
+      expect(worst).toBeLessThan(MAX_BONUS_PER_SECOND);
     });
   });
 

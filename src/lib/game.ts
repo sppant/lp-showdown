@@ -35,33 +35,53 @@ export const MAGNET_TIME = 8;         // seconds the magnet pulls picks in
 export const MAGNET_RANGE = 80;
 export const PROTECT_TIME = 1;        // seconds you pass through everything after the shield pops
 export const CAM_FOLLOW = 0.8;        // how much the view follows the platform height you are on
+export const BOUNCE_V = 640;          // a bounce pad throws you up this hard (a full jump is 520)
+export const BOUNCE_TIME = (2 * BOUNCE_V) / GRAVITY;       // about 0.85 s in the air
+export const PAD_W = 26;
+export const CRUMBLE_TIME = 0.6;      // a stepping-stone plank falls this long after you first land on it
+export const SLOW_TIME = 6;           // seconds the spotlight slows the world (real seconds)
+export const MAX_BONUS_PER_SECOND = 6;  // the most bonus metres a run can earn each second (picks, perfects, close calls); the server enforces a limit above this
+export const SLOW_FACTOR = 0.6;       // how fast the world runs while it lasts
+const PLANK_GAP_MIN = 32;             // the shortest gap either side of a plank
 
 export type ObstacleKind = 'amp' | 'amps' | 'monitor' | 'stack' | 'cable';
 /** base = the surface it stands on. gap = the closest your feet came above its top; passed = it is behind you now. */
 export interface Obstacle { x: number; w: number; h: number; kind: ObstacleKind; base: number; gap?: number; passed?: boolean }
-export type PickupKind = 'pick' | 'shield' | 'magnet';
+export type PickupKind = 'pick' | 'shield' | 'magnet' | 'spot';
 /** y is the middle of the pickup. grp is shared by every pick in one arc or row, to count a perfect one. */
 export interface Pickup { x: number; y: number; kind: PickupKind; grp: { left: number; n: number } }
 /** deck = the painted stage deck, truss = metal grating, roof = the top of an amp wall. Same physics, different look. */
-export type SurfaceKind = 'deck' | 'truss' | 'roof';
-export interface Platform { x: number; w: number; top: number; kind: SurfaceKind }
+export type SurfaceKind = 'deck' | 'truss' | 'roof' | 'plank';
+/**
+ * A plank (kind 'plank') is a short stepping stone in the middle of a wide gap. It has a `crumble` time: once you first land on it
+ * it shakes (`touched` counts up) and then falls away. It is always short enough to cross well before that.
+ */
+export interface Platform { x: number; w: number; top: number; kind: SurfaceKind; crumble?: number; touched?: number }
+/** A bounce pad on a platform: run over its middle and you are thrown high. hit counts down after a bounce, for the squash. */
+export interface Pad { x: number; w: number; base: number; hit: number; used: boolean }
+/** A fallen plank, tumbling away. Only for drawing. */
+export interface Debris { x: number; w: number; top: number; dy: number; vy: number; age: number }
 /** Things that happened this step, for sound-free feedback in the page (dust, popups, buzz). The page empties the list. */
 export type GameEvent =
   | { kind: 'jump' } | { kind: 'air' } | { kind: 'close'; y: number }
   | { kind: 'pick'; x: number; y: number } | { kind: 'perfect'; y: number }
-  | { kind: 'power'; power: 'shield' | 'magnet' } | { kind: 'saved' };
+  | { kind: 'power'; power: 'shield' | 'magnet' | 'spot' } | { kind: 'saved' }
+  | { kind: 'bounce'; x: number; y: number } | { kind: 'crumble'; x: number; y: number };
 export type OverCause = 'hit' | 'wall' | 'fall';
 export interface Game {
   y: number; vy: number; onGround: boolean;
   buffer: number; airTap: number; coyote: number;
   holding: boolean; cuttable: boolean; airJumps: number;
   platforms: Platform[]; obstacles: Obstacle[]; pickups: Pickup[];
+  pads: Pad[]; debris: Debris[];
   picks: number; shield: boolean; magnet: number; protect: number;   // picks collected, shield held, seconds of magnet left, seconds of passing through
+  slow: number;                                    // seconds of spotlight slow-motion left
   floorTop: number; cam: number;                   // the surface you last stood on, and how far the view has moved to follow it
   dist: number; bonus: number; score: number; time: number; over: boolean; cause: OverCause | null;
   nextX: number; lastTop: number;                  // where the generated world ends, and the surface height there
   events: GameEvent[];
   rng: () => number;
+  seed: number; count: number; wx: number;         // the stage's seed, how many platforms are built, and how far along it the world is built
 }
 
 const SIZES: Record<ObstacleKind, { w: number; h: number }> = {
@@ -73,11 +93,30 @@ export const speedFor = (time: number) => Math.min(150 + time * 4.5, 330);
 /** Seconds in the air for a full jump that ends dy units lower (positive) or higher (negative) than it started. */
 export const tAir = (dy: number) => (JUMP_V + Math.sqrt(Math.max(0, JUMP_V * JUMP_V + 2 * GRAVITY * dy))) / GRAVITY;
 
+/** A small, fast seeded random generator (mulberry32): the same seed always gives the same numbers. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+export function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+/** The random numbers for platform number n of a stage: its own stream, so no platform depends on how many numbers another one used. */
+const streamFor = (seed: number, n: number) => mulberry32(seed ^ Math.imul(n + 1, 0x9e3779b1));
+/** The game clock at which the runner has covered `d` units (the inverse of the speed curve). */
+export const timeAtDist = (d: number) => (d <= 9600 ? (-150 + Math.sqrt(22500 + 9 * Math.max(0, d))) / 4.5 : 40 + (d - 9600) / 330);
+/** Distance covered by game time t. */
+export const distAtTime = (t: number) => (t <= 40 ? 150 * t + 2.25 * t * t : 9600 + 330 * (t - 40));
+/** The stage everyone shares on a given day (the day is a text key such as 2026-12-19). */
+export const createDailyGame = (day: string) => createGame(mulberry32(hashString(`lp-showdown-stage-hop:${day}`)));
+
 export function createGame(rng: () => number = Math.random): Game {
   const g: Game = {
     y: GROUND, vy: 0, onGround: true, buffer: 0, airTap: 0, coyote: COYOTE, holding: false, cuttable: false, airJumps: AIR_JUMPS,
-    platforms: [{ x: -80, w: 560, top: GROUND, kind: 'deck' }], obstacles: [], pickups: [], picks: 0, shield: false, magnet: 0, protect: 0, floorTop: GROUND, cam: 0,
-    dist: 0, bonus: 0, score: 0, time: 0, over: false, cause: null, nextX: 480, lastTop: GROUND, events: [], rng,
+    platforms: [{ x: -80, w: 560, top: GROUND, kind: 'deck' }], obstacles: [], pickups: [], pads: [], debris: [], picks: 0, shield: false, magnet: 0, protect: 0, slow: 0, floorTop: GROUND, cam: 0,
+    dist: 0, bonus: 0, score: 0, time: 0, over: false, cause: null, nextX: 480, lastTop: GROUND, events: [], rng, seed: Math.floor(rng() * 4294967296) >>> 0, count: 0, wx: 480 - PLAYER_X,
   };
   fill(g);
   return g;
@@ -119,64 +158,97 @@ const clampTop = (v: number) => Math.round(Math.min(TOP_MAX, Math.max(TOP_MIN, v
  */
 function fill(g: Game) {
   while (g.nextX < W + 160) {
-    const f = Math.min(g.time / 60, 1);
-    const vLo = speedFor(g.time), vHi = speedFor(g.time + 3);
+    // Everything about a platform comes from the seed, its number, and the time the runner reaches it (worked out from how far
+    // along the stage it is). Never from the clock or the frame rate, so every player on the same seed gets exactly the same stage.
+    const gt = timeAtDist(g.wx), rnd = streamFor(g.seed, g.count++);
+    const f = Math.min(gt / 60, 1);
+    const vLo = speedFor(gt), vHi = speedFor(gt + 3);
     const prev = g.lastTop;
-    const r = g.rng();
+    const r = rnd();
     let top: number;
     if (r < 0.2) top = prev;
-    else if (r < 0.5) top = prev - (24 + g.rng() * 32);        // up 24 to 56
-    else if (r < 0.8) top = prev + (20 + g.rng() * 44);        // down 20 to 64
-    else top = prev + (g.rng() - 0.5) * 30;
+    else if (r < 0.5) top = prev - (24 + rnd() * 32);        // up 24 to 56
+    else if (r < 0.8) top = prev + (20 + rnd() * 44);        // down 20 to 64
+    else top = prev + (rnd() - 0.5) * 30;
     top = clampTop(top);
     let dy = top - prev;
 
-    let gap = 0;
-    const maxGap = vLo * tAir(dy) * 0.55;
-    if (g.rng() < 0.3 + 0.3 * f && maxGap >= 44) gap = 44 + g.rng() * (maxGap - 44);
-    // Platforms that join with no gap must differ in height, or there would be no visible edge at all.
-    if (gap === 0 && Math.abs(dy) < 14) { top = clampTop(prev > 140 ? prev - 30 : prev + 30); dy = top - prev; }
+    let gap = 0, from = prev;                                    // from = the surface you take off from for the last gap
+    // Now and then a wide gap gets a stepping-stone plank in the middle: two shorter gaps, each as crossable as any other.
+    // The plank is short enough to run across well before it falls, and sits between the two heights.
+    let plank: Platform | null = null, gapIn = 0;
+    if (gt > 8 && rnd() < 0.2 + 0.1 * f) {
+      const topP = clampTop(Math.round((prev + top) / 2)), d1 = topP - prev, d2 = top - topP;
+      const h1 = 0.33 * vLo * tAir(d1), h2 = 0.33 * vLo * tAir(d2);
+      if (h1 >= PLANK_GAP_MIN + 6 && h2 >= PLANK_GAP_MIN + 6) {
+        gapIn = PLANK_GAP_MIN + rnd() * (h1 - PLANK_GAP_MIN);
+        gap = PLANK_GAP_MIN + rnd() * (h2 - PLANK_GAP_MIN);
+        const pw = Math.round(Math.min(96, Math.max(44, 0.45 * vLo - 14)));
+        plank = { x: g.nextX + gapIn, w: pw, top: topP, kind: 'plank', crumble: CRUMBLE_TIME };
+        from = topP; dy = d2;
+      }
+    }
+    if (!plank) {
+      const maxGap = vLo * tAir(dy) * 0.55;
+      if (rnd() < 0.3 + 0.3 * f && maxGap >= 44) gap = 44 + rnd() * (maxGap - 44);
+      // Platforms that join with no gap must differ in height, or there would be no visible edge at all.
+      if (gap === 0 && Math.abs(dy) < 14) { top = clampTop(prev > 140 ? prev - 30 : prev + 30); dy = top - prev; from = prev; }
+    }
 
     const arrive = Math.max(0, vHi * tAir(dy) - gap);            // how far in you can land after jumping from the edge
     const lead = vHi * 0.3 + 34;                                  // room before the next edge, to get ready for it
-    const hasObs = g.time > 4 && g.rng() < 0.55;
-    let len: number, obsAt = 0, kind: ObstacleKind = 'amp';
-    if (hasObs) {
-      const r2 = g.rng();
+    const hasObs = gt > 4 && rnd() < 0.55;
+    const hasPad = !hasObs && gt > 6 && rnd() < 0.2;
+    let len: number, obsAt = 0, padAt = 0, kind: ObstacleKind = 'amp';
+    if (hasPad) {
+      // A pad throws you into a long flight, so the platform has room to land again (and a little spare for a second jump).
+      padAt = arrive + 30 + rnd() * 20;
+      len = padAt + PAD_W + vHi * BOUNCE_TIME + 50 + lead + rnd() * 40;
+    } else if (hasObs) {
+      const r2 = rnd();
       if (r2 < 0.28) kind = 'amp'; else if (r2 < 0.46) kind = 'monitor'; else if (r2 < 0.6) kind = 'cable';
       else if (r2 < 0.72 + 0.12 * f) kind = 'stack'; else kind = 'amps';
       const { w } = SIZES[kind];
-      obsAt = arrive + vHi * 0.45 + 30 + g.rng() * 40;
-      len = obsAt + w + vHi * AIR_TIME * 0.6 + 40 + lead + g.rng() * 50;
+      obsAt = arrive + vHi * 0.45 + 30 + rnd() * 40;
+      len = obsAt + w + vHi * AIR_TIME * 0.6 + 40 + lead + rnd() * 50;
     } else {
-      len = arrive + 80 + lead + g.rng() * 120;
+      len = arrive + 80 + lead + rnd() * 120;
     }
     len = Math.max(120, Math.round(len));
 
-    const x = g.nextX + gap;
-    const rs = g.rng();
+    if (plank) g.platforms.push(plank);
+    const x = (plank ? plank.x + plank.w : g.nextX) + gap;
+    const rs = rnd();
     g.platforms.push({ x, w: len, top, kind: rs < 0.55 ? 'deck' : rs < 0.8 ? 'truss' : 'roof' });
     if (hasObs) g.obstacles.push({ x: x + obsAt, w: SIZES[kind].w, h: SIZES[kind].h, kind, base: top });
-    placePickups(g, { x, len, top, prev, gap, dy, arrive, lead, hasObs, obsAt, obsW: hasObs ? SIZES[kind].w : 0 });
+    if (hasPad) g.pads.push({ x: x + padAt, w: PAD_W, base: top, hit: 0, used: false });
+    placePickups(g, { rnd, gt, x, len, top, prev: from, gap, dy, arrive, lead, hasObs, obsAt, obsW: hasObs ? SIZES[kind].w : 0, pad: hasPad ? padAt : undefined });
+    g.wx += x + len - g.nextX;
     g.nextX = x + len; g.lastTop = top;
   }
 }
 
-interface Spot { x: number; len: number; top: number; prev: number; gap: number; dy: number; arrive: number; lead: number; hasObs: boolean; obsAt: number; obsW: number }
+interface Spot { rnd: () => number; gt: number; x: number; len: number; top: number; prev: number; gap: number; dy: number; arrive: number; lead: number; hasObs: boolean; obsAt: number; obsW: number; pad?: number }
 /** A full jump's feet height above where it started, t seconds in. */
 const arcLift = (t: number) => JUMP_V * t - 0.5 * GRAVITY * t * t;
-function addPicks(g: Game, pts: { x: number; y: number }[]) {
+function addPicks(g: Game, pts: { x: number; y: number }[], floor = 14) {
   if (pts.length < 2) return;
   const grp = { left: pts.length, n: pts.length };
-  for (const p of pts) g.pickups.push({ x: p.x, y: Math.max(14, p.y), kind: 'pick', grp });
+  for (const p of pts) g.pickups.push({ x: p.x, y: Math.max(floor, p.y), kind: 'pick', grp });
 }
 /**
  * Pickups never get in the way: they only sit where you can reach them. An arc follows the path of a full jump (so it shows you
  * where to jump), over a piece of gear or across a gap. Platforms with nothing else on them get a row of picks, or now and then a power-up.
  */
 function placePickups(g: Game, s: Spot) {
-  const v = speedFor(g.time + 1.5), roll = g.rng();
-  if (s.hasObs) {
+  const rnd = s.rnd, v = speedFor(s.gt + 1.5), roll = rnd();
+  if (s.pad !== undefined) {                                      // a high arc over the pad: it follows the flight the bounce gives
+    if (roll < 0.9) {
+      const cx = s.x + s.pad + PAD_W / 2, n = 7, pts: { x: number; y: number }[] = [];
+      for (let k = 0; k < n; k++) { const t = 0.15 + (k * (BOUNCE_TIME - 0.3)) / (n - 1); pts.push({ x: cx + v * t, y: s.top - (BOUNCE_V * t - 0.5 * GRAVITY * t * t) - 16 }); }
+      addPicks(g, pts, -400);
+    }
+  } else if (s.hasObs) {
     if (roll < 0.8) {                                             // over the gear
       const cx = s.x + s.obsAt + s.obsW / 2, n = 6, pts: { x: number; y: number }[] = [];
       for (let k = 0; k < n; k++) { const t = 0.1 + (k * (AIR_TIME - 0.2)) / (n - 1); pts.push({ x: cx + v * (t - AIR_TIME / 2), y: s.top - arcLift(t) - 16 }); }
@@ -187,10 +259,11 @@ function placePickups(g: Game, s: Spot) {
     for (let t = 0.12; t < tEnd && pts.length < 6; t += 0.1) pts.push({ x: ex + v * t, y: s.prev - arcLift(t) - 16 });
     addPicks(g, pts);
   } else if (roll < 0.62) {                                      // a row to run through
-    const n = 4 + Math.floor(g.rng() * 3), x0 = s.x + s.arrive + 50;
+    const n = 4 + Math.floor(rnd() * 3), x0 = s.x + s.arrive + 50;
     if (x0 + n * 20 < s.x + s.len - s.lead - 20) addPicks(g, Array.from({ length: n }, (_, k) => ({ x: x0 + k * 20, y: s.top - 16 })));
-  } else if (roll < 0.74 && g.time > 8) {                        // a power-up
-    g.pickups.push({ x: s.x + s.len * 0.5, y: s.top - 16, kind: g.rng() < 0.5 ? 'shield' : 'magnet', grp: { left: 1, n: 1 } });
+  } else if (roll < 0.74 && s.gt > 8) {                        // a power-up
+    const pr = rnd();
+    g.pickups.push({ x: s.x + s.len * 0.5, y: s.top - 16, kind: pr < 0.34 ? 'shield' : pr < 0.67 ? 'magnet' : 'spot', grp: { left: 1, n: 1 } });
   }
 }
 
@@ -205,6 +278,8 @@ function absorb(g: Game): boolean {
 
 export function step(g: Game, dt: number) {
   if (g.over) return;
+  // The spotlight slows the whole world, you included, so there is more time to think; its own clock runs in real seconds.
+  if (g.slow > 0) { g.slow = Math.max(0, g.slow - dt); dt *= SLOW_FACTOR; }
   g.time += dt;
   const speed = speedFor(g.time);
   g.dist += speed * dt;
@@ -214,9 +289,13 @@ export function step(g: Game, dt: number) {
   g.nextX -= speed * dt;
   fill(g);
   for (const k of g.pickups) k.x -= speed * dt;
+  for (const b of g.pads) { b.x -= speed * dt; b.hit = Math.max(0, b.hit - dt); }
+  for (const d of g.debris) { d.x -= speed * dt; d.vy += GRAVITY * 0.7 * dt; d.dy += d.vy * dt; d.age += dt; }
   g.platforms = g.platforms.filter((p) => p.x + p.w > -60);
   g.obstacles = g.obstacles.filter((o) => o.x + o.w > -40);
   g.pickups = g.pickups.filter((k) => k.x > -30);
+  g.pads = g.pads.filter((b) => b.x + b.w > -30);
+  g.debris = g.debris.filter((d) => d.age < 1.3 && d.x + d.w > -30);
   g.protect = Math.max(0, g.protect - dt);
 
   g.buffer = Math.max(0, g.buffer - dt);
@@ -257,6 +336,30 @@ export function step(g: Game, dt: number) {
       if (g.vy >= 0) { g.vy = 0; g.onGround = true; g.cuttable = false; g.airJumps = AIR_JUMPS; }
     }
   }
+  // Planks: the first time you stand on one it starts to shake, and it drops away a moment later, wherever you are by then.
+  for (const p of g.platforms) {
+    if (p.crumble === undefined) continue;
+    if (p.touched === undefined && g.onGround && feetOver(p) && Math.abs(p.top - g.y) < 0.01) p.touched = 0;
+    if (p.touched !== undefined) p.touched += dt;
+  }
+  for (const p of g.platforms) {
+    if (p.crumble !== undefined && p.touched !== undefined && p.touched >= p.crumble) {
+      g.debris.push({ x: p.x, w: p.w, top: p.top, dy: 0, vy: 0, age: 0 });
+      emit(g, { kind: 'crumble', x: p.x + p.w / 2, y: p.top });
+      p.w = -1000; p.x = -1000;                                   // removed below, with the others that left the view
+    }
+  }
+  g.platforms = g.platforms.filter((p) => p.w > 0);
+  // Bounce pads: run over the middle of one and you are thrown high, with your second jump ready again.
+  if (g.onGround) {
+    for (const b of g.pads) {
+      if (b.used || Math.abs(b.base - g.y) > 0.5 || PLAYER_X < b.x + b.w / 2 - 3 || PLAYER_X > b.x + b.w + 4) continue;
+      b.used = true; b.hit = 0.3;
+      g.vy = -BOUNCE_V; g.onGround = false; g.cuttable = false; g.airJumps = AIR_JUMPS; g.coyote = 0; g.buffer = 0; g.airTap = 0;
+      emit(g, { kind: 'bounce', x: PLAYER_X, y: g.y });
+      break;
+    }
+  }
   if (g.y > DEATH_Y) { die(g, 'fall'); return; }
   for (const o of g.obstacles) {
     if (right > o.x + 2 && left < o.x + o.w - 2 && g.y > o.base - o.h + 2 && top < o.base && !absorb(g)) { die(g, 'hit'); return; }
@@ -278,6 +381,7 @@ export function step(g: Game, dt: number) {
       g.picks += 1; g.bonus += PICK_VALUE; g.score += PICK_VALUE; emit(g, { kind: 'pick', x: PLAYER_X, y: k.y });
       if (--k.grp.left === 0 && k.grp.n > 1) { g.bonus += PERFECT_BONUS; g.score += PERFECT_BONUS; emit(g, { kind: 'perfect', y: g.y }); }
     } else if (k.kind === 'shield') { g.shield = true; emit(g, { kind: 'power', power: 'shield' }); }
+    else if (k.kind === 'spot') { g.slow = SLOW_TIME; emit(g, { kind: 'power', power: 'spot' }); }
     else { g.magnet = MAGNET_TIME; emit(g, { kind: 'power', power: 'magnet' }); }
   }
 
@@ -291,9 +395,12 @@ export function step(g: Game, dt: number) {
     }
   }
 
-  // The view eases toward the height you are running at, so high platforms and drops stay on screen.
-  const target = (g.floorTop - GROUND) * CAM_FOLLOW;
-  g.cam += (target - g.cam) * Math.min(1, dt * 3);
+  // The view eases toward the height you are running at, so high platforms and drops stay on screen. A big bounce lifts it quickly,
+  // so you never fly off the top.
+  let target = (g.floorTop - GROUND) * CAM_FOLLOW;
+  const follow = g.y - CEILING - 4, rising = follow < target;
+  if (rising) target = follow;
+  g.cam += (target - g.cam) * Math.min(1, dt * (rising ? 9 : 3));
 }
 
 export type HairStyle = 'short' | 'long' | 'spiky' | 'cap' | 'bandana';

@@ -3,6 +3,7 @@ import { getMatchupCountries } from '@/lib/api';
 import { countryName, flag } from '@/lib/geo';
 import { splitPercent } from '@/lib/percent';
 import { Modal } from './Modal';
+import { ShareResultButton } from './ShareResult';
 import type { ChampionBoard, MatchupCountries, MatchupView, PredictionStats } from '@/lib/types';
 
 /** True when this fan took part in the last decided matchup (voted or guessed), i.e. the recap is about them. */
@@ -67,7 +68,10 @@ export function RecapDialog({ open, onClose, previous, pred, champion }: {
         </ul>
       )}
 
-      <button type="button" onClick={onClose} autoFocus className="btn-red mt-6 w-full">Play today</button>
+      <div className="mt-6 flex flex-wrap gap-2">
+        <button type="button" onClick={onClose} autoFocus className="btn-red flex-1">Play today</button>
+        <ShareResultButton matchup={previous} className="py-4" />
+      </div>
     </Modal>
   );
 }

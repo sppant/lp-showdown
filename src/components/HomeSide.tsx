@@ -5,6 +5,7 @@ import { countryName, flag } from '@/lib/geo';
 import { splitPercent } from '@/lib/percent';
 import { describeError } from '@/lib/errors';
 import { ChampionCard } from './Champion';
+import { ShareResultButton } from './ShareResult';
 import type { ChampionBoard, MatchupCountries, MatchupView, PredictionStats, PulseData } from '@/lib/types';
 
 /** Small "fans here now" pill. Quiet on failure: it is decoration, never a blocker. */
@@ -84,7 +85,7 @@ export function HomeSide({ cur, previous, pred, champion, onPickChampion }: { cu
                 ))}
               </ul>
             )}
-            <Link to="/hall-of-fame" className="label mt-3 inline-block hover:text-bone">All results →</Link>
+            <div className="mt-3 flex flex-wrap items-center gap-3"><ShareResultButton matchup={previous} /><Link to="/hall-of-fame" className="label hover:text-bone">All results →</Link></div>
           </Card>
         );
       })()}

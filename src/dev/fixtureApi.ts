@@ -1,6 +1,6 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { GameBoard, GameBoardRow, ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
 import { ApiError } from '@/lib/errors';
 
@@ -161,3 +161,24 @@ export const getPulse = async (days = 14): Promise<PulseData> => {
 };
 
 export const deleteMyAccount = async () => {};
+
+// Stage Hop daily board: made-up nicknames and scores, only for looking at the layout.
+const gameDay = () => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+const fxRows: Omit<GameBoardRow, 'rank' | 'mine'>[] = [
+  { name: 'NeonRiff42', member: 'emily', score: 612 }, { name: 'CrimsonEcho07', member: 'brad', score: 540 }, { name: 'LoudTempo88', member: 'mike', score: 431 },
+  { name: 'StaticPick13', member: 'joe', score: 388 }, { name: 'RapidMosh25', member: 'dave', score: 301 }, { name: 'DustyFader90', member: 'colin', score: 244 },
+];
+let fxMine: { score: number; member: string } | null = null;
+const gameBoard = (): GameBoard => {
+  const all = [...fxRows.map((r) => ({ ...r, mine: false })), ...(fxMine ? [{ name: 'GoldenSiren31', member: fxMine.member, score: fxMine.score, mine: true }] : [])]
+    .sort((a, b) => b.score - a.score).map((r, i) => ({ ...r, rank: i + 1 }));
+  const mine = all.find((r) => r.mine);
+  return { day: gameDay(), total: all.length, top: all.slice(0, 20), mine: mine ? { rank: mine.rank, name: mine.name, member: mine.member, score: mine.score } : null, my_name: 'GoldenSiren31' };
+};
+let fxRun = 0; const fxMembers = new Map<string, string>();
+export const getGameBoard = async (): Promise<GameBoard> => gameBoard();
+export const startGameRun = async (member: string, _day: string): Promise<string> => { const id = `fx-run-${++fxRun}`; fxMembers.set(id, member); return id; };
+export const submitGameScore = async (run: string, score: number, _picks: number, _secs: number): Promise<GameBoard> => {
+  if (score > 0 && (!fxMine || score > fxMine.score)) fxMine = { score, member: fxMembers.get(run) ?? 'mike' };
+  return gameBoard();
+};

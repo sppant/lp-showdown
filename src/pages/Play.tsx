@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { getGameBoard, startGameRun, submitGameScore } from '@/lib/api';
+import type { GameBoard } from '@/lib/types';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
 import { SHEETS, drawDeckBlock, drawObstacleArt, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
 import { burst, drawParticles, dust, ring, sparkle, updateParticles, type Particle } from '@/lib/fx';
-import { CLOSE_BONUS, PERFECT_BONUS, GROUND, H, MEMBERS, PLAYER_X, W, createGame, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Pickup, type Platform } from '@/lib/game';
+import { CLOSE_BONUS, PERFECT_BONUS, GROUND, H, MEMBERS, PLAYER_X, W, createDailyGame, createGame, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Pad, type Debris, type Pickup, type Platform } from '@/lib/game';
 
 const PX = 2;   // one sprite pixel is 2 world units
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
@@ -82,13 +84,17 @@ function drawPickup(ctx: CanvasRenderingContext2D, k: Pickup, t: number) {
     ctx.lineWidth = 1.2; ctx.strokeStyle = '#a56d00'; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(-3, -4, 2, 4);
   } else {
-    const glow = k.kind === 'shield' ? '125,216,255' : '255,110,96';
+    const glow = k.kind === 'shield' ? '125,216,255' : k.kind === 'spot' ? '255,236,150' : '255,110,96';
     ctx.shadowColor = `rgba(${glow},0.95)`; ctx.shadowBlur = 8;
     ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, Math.PI * 2); ctx.fillStyle = '#17171c'; ctx.fill(); ctx.shadowBlur = 0;
     ctx.lineWidth = 1.6; ctx.strokeStyle = `rgb(${glow})`; ctx.stroke();
     if (k.kind === 'shield') {
       ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(5, -3); ctx.lineTo(4, 2); ctx.lineTo(0, 6); ctx.lineTo(-4, 2); ctx.lineTo(-5, -3); ctx.closePath();
       ctx.fillStyle = '#7fd8ff'; ctx.fill();
+    } else if (k.kind === 'spot') {                      // a stage light shining down
+      ctx.fillStyle = 'rgba(255,240,170,0.5)'; ctx.beginPath(); ctx.moveTo(-1.6, -1); ctx.lineTo(1.6, -1); ctx.lineTo(5.5, 6); ctx.lineTo(-5.5, 6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e9e6df'; ctx.fillRect(-3.5, -6, 7, 5);
+      ctx.fillStyle = '#ffe98a'; ctx.fillRect(-2.5, -2.2, 5, 1.6);
     } else {                                             // a horseshoe magnet
       ctx.lineWidth = 2.6; ctx.lineCap = 'butt'; ctx.strokeStyle = '#ff6e60';
       ctx.beginPath(); ctx.arc(0, -0.5, 3.6, Math.PI, 0); ctx.lineTo(3.6, 3.4); ctx.moveTo(-3.6, -0.5); ctx.lineTo(-3.6, 3.4); ctx.stroke();
@@ -115,10 +121,51 @@ function drawScaffold(ctx: CanvasRenderingContext2D, x: number, w: number, y0: n
   ctx.restore();
 }
 
+/** A loose plank: a short stepping stone that shakes and cracks once you have landed on it. Also used for the pieces as they fall. */
+function drawPlank(ctx: CanvasRenderingContext2D, x: number, w: number, vtop: number, cracked: number) {
+  ctx.fillStyle = '#4a3526'; ctx.fillRect(x, vtop, w, 15);
+  ctx.fillStyle = '#7a5a3c'; ctx.fillRect(x, vtop, w, 4);                                       // lit top
+  ctx.fillStyle = '#2b1e15'; ctx.fillRect(x, vtop + 12, w, 3);
+  ctx.fillStyle = '#2b1e15'; for (let bx = x + 14; bx < x + w - 6; bx += 14) ctx.fillRect(Math.round(bx), vtop + 4, 1, 8);   // board joins
+  ctx.fillStyle = '#d62828'; ctx.fillRect(x, vtop + 4, 5, 8); ctx.fillRect(x + w - 5, vtop + 4, 5, 8);                         // hazard ends
+  ctx.fillStyle = '#e9e6df'; ctx.fillRect(x + 1, vtop + 6, 3, 2); ctx.fillRect(x + w - 4, vtop + 6, 3, 2);
+  if (cracked > 0) {
+    ctx.strokeStyle = 'rgba(15,8,4,0.95)'; ctx.lineWidth = 1.2; ctx.beginPath();
+    const n = 2 + Math.floor(cracked * 4);
+    for (let i = 0; i < n; i++) { const cx = x + ((i + 0.5) * w) / n; ctx.moveTo(cx, vtop + 1); ctx.lineTo(cx - 3, vtop + 6); ctx.lineTo(cx + 2, vtop + 10); ctx.lineTo(cx - 1, vtop + 15); }
+    ctx.stroke();
+  }
+}
+
+function drawPad(ctx: CanvasRenderingContext2D, b: Pad) {
+  if (b.x > W + 20 || b.x + b.w < -20) return;
+  const squash = b.hit > 0 ? Math.sin((1 - b.hit / 0.3) * Math.PI) * 0.0 + (b.hit / 0.3 > 0.6 ? 0.35 : 1.25) : 1;     // squashed at the launch, then springs out
+  const x = Math.round(b.x), cx = x + b.w / 2, bottom = b.base - 4, h = 13 * squash, topY = bottom - h;
+  ctx.fillStyle = '#17171b'; ctx.fillRect(x, bottom - 2, b.w, 4);
+  ctx.strokeStyle = '#c9c4b8'; ctx.lineWidth = 1.6; ctx.beginPath();
+  for (let i = 0; i <= 4; i++) { const yy = bottom - 2 - ((i / 4) * (h - 4)); const xx = cx + (i % 2 === 0 ? -6 : 6); if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); }
+  ctx.stroke();
+  ctx.fillStyle = '#d62828'; ctx.fillRect(x - 1, topY - 3, b.w + 2, 4);
+  ctx.fillStyle = '#ff6a5d'; ctx.fillRect(x - 1, topY - 3, b.w + 2, 1);
+  ctx.fillStyle = '#e9e6df'; ctx.beginPath(); ctx.moveTo(cx, topY - 9); ctx.lineTo(cx + 4, topY - 5); ctx.lineTo(cx - 4, topY - 5); ctx.closePath(); ctx.fill();   // arrow
+}
+
+function drawDebris(ctx: CanvasRenderingContext2D, d: Debris) {
+  ctx.save(); ctx.globalAlpha = Math.max(0, 1 - d.age / 1.3);
+  ctx.translate(d.x + d.w / 2, d.top - 10 + d.dy + 7); ctx.rotate(d.age * 1.8 * (d.w % 2 === 0 ? 1 : -1));
+  drawPlank(ctx, -d.w / 2, d.w, -7, 1);
+  ctx.restore();
+}
+
 /** One platform. `top` is where the runner's feet stand; the painted deck's lit edge is a little above that. */
 function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, dist: number, bottom: number) {
   const x = Math.round(p.x), w = Math.round(p.w), vtop = p.top - 10;
   if (x > W + 20 || x + w < -20) return;
+  if (p.kind === 'plank') {
+    const t = p.touched ?? 0, k = p.crumble ? Math.min(1, t / p.crumble) : 0;
+    drawPlank(ctx, x + (t > 0 ? Math.round(Math.sin(t * 90) * 1.2 * (0.4 + k)) : 0), w, vtop + (t > 0 ? Math.round(Math.sin(t * 60) * 1.5 * k) : 0), t > 0 ? k : 0);
+    return;
+  }
   if (p.kind === 'deck') {
     if (!drawDeckBlock(ctx, x, w, p.top, dist)) { ctx.fillStyle = '#6b4a36'; ctx.fillRect(x, vtop, w, 20); }
     drawScaffold(ctx, x, w, p.top + 66, bottom, dist);
@@ -195,7 +242,7 @@ function drawBackground(ctx: CanvasRenderingContext2D, g: Game, top: number) {
 }
 
 interface Pop { x: number; y: number; text: string; life: number }
-interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number }
+interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number; spot: number }
 
 /** A phone held upright gets a narrower, taller view, so the runner and the gear are drawn bigger. */
 interface View { w: number; h: number; top: number }
@@ -210,6 +257,8 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
   drawBackground(ctx, g, top);
   ctx.translate(0, -Math.round(g.cam * 2) / 2);          // from here on, everything is in the world that the view follows
   for (const p of g.platforms) drawPlatform(ctx, p, g.dist, H + 60);
+  for (const d of g.debris) drawDebris(ctx, d);
+  for (const b of g.pads) drawPad(ctx, b);
   for (const o of g.obstacles) if (o.x < W + 10) drawObstacle(ctx, o, g.time);
   for (const k of g.pickups) drawPickup(ctx, k, g.time);
 
@@ -253,10 +302,52 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
     ctx.fillStyle = '#ffd23f'; ctx.fillText(p.text, p.x, p.y);
   }
   ctx.globalAlpha = 1; ctx.textAlign = 'start';
+  if (s.spot > 0.01) {                                      // the spotlight: the stage goes dark and a cone of light follows you
+    ctx.save(); ctx.translate(0, Math.round(g.cam * 2) / 2);           // back to screen coordinates
+    const px = PLAYER_X, py = g.y - g.cam - 20;
+    const dark = ctx.createRadialGradient(px, py, 24, px, py, 135);
+    dark.addColorStop(0, 'rgba(6,4,14,0)'); dark.addColorStop(1, `rgba(6,4,14,${0.66 * s.spot})`);
+    ctx.fillStyle = dark; ctx.fillRect(-30, -top - 30, W + 60, H + top + 60);
+    const cone = ctx.createLinearGradient(0, -top, 0, py + 22); cone.addColorStop(0, `rgba(255,244,200,${0.04 * s.spot})`); cone.addColorStop(1, `rgba(255,244,200,${0.2 * s.spot})`);
+    ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(px - 7, -top); ctx.lineTo(px + 7, -top); ctx.lineTo(px + 36, py + 24); ctx.lineTo(px - 36, py + 24); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
   ctx.restore();
 }
 
+const memberName = (id: string) => MEMBERS.find((m) => m.id === id)?.name ?? id;
+
+/** Today's board: rank, nickname, member and score. Nicknames come from the server; nothing here identifies a person. */
+function Board({ board, limit = 10 }: { board: GameBoard; limit?: number }) {
+  const rows = board.top.slice(0, limit);
+  return (
+    <section className="w-full max-w-xl" data-testid="game-board" aria-label="Today's Stage Hop board">
+      <div className="flex items-baseline justify-between">
+        <h2 className="display text-2xl">Today&apos;s board</h2>
+        <span className="label">{board.total === 0 ? 'No runs yet' : `${board.total} ${board.total === 1 ? 'runner' : 'runners'}`}</span>
+      </div>
+      {rows.length === 0 ? <p className="mt-2 text-sm text-bone-dim">Nobody has posted a score today. Be the first.</p> : (
+        <ol className="mt-2 divide-y divide-white/10 border border-white/10">
+          {rows.map((r) => (
+            <li key={r.rank + r.name} className={`flex items-center gap-3 px-3 py-1.5 text-sm ${r.mine ? 'bg-white/10' : ''}`} data-mine={r.mine || undefined}>
+              <span className="display w-7 text-xl text-bone-mute">{r.rank}</span>
+              <span className="min-w-0 flex-1 truncate">{r.name}{r.mine && <span className="label ml-2 text-blood-bright">You</span>}</span>
+              <span className="label hidden sm:inline">{memberName(r.member)}</span>
+              <span className="display text-xl">{r.score}<span className="label ml-1">m</span></span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {board.mine && !rows.some((r) => r.mine) && (
+        <p className="mt-2 text-sm text-bone-dim">You: <strong className="text-white">#{board.mine.rank}</strong> · {board.mine.name} · {board.mine.score} m</p>
+      )}
+      {board.my_name && <p className="mt-2 text-xs text-bone-mute">Your nickname is {board.my_name}. It is picked for you, so nobody needs a name or an account.</p>}
+    </section>
+  );
+}
+
 type Phase = 'pick' | 'ready' | 'play' | 'over';
+type Rank = { status: 'none' | 'posting' | 'ranked' | 'unranked'; rank?: number };
 
 export default function Play() {
   const auth = useAuth();
@@ -265,12 +356,19 @@ export default function Play() {
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(auth.gameBest ?? 0);
   const [copied, setCopied] = useState(false);
-  const [hud, setHud] = useState({ picks: 0, shield: false, magnet: 0 });
+  const [board, setBoard] = useState<GameBoard | null>(null);
+  const [mode, setMode] = useState<'daily' | 'free'>('daily');
+  const [rank, setRank] = useState<Rank>({ status: 'none' });
+  const ranked = useRef(false);                        // is the run on screen a ranked daily run?
+  const runP = useRef<Promise<string> | null>(null);   // the server's id for that run, once it has been started
+  const [hud, setHud] = useState({ picks: 0, shield: false, magnet: 0, slow: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game>(createGame());
-  const scene = useRef<Scene>({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0 });
+  const scene = useRef<Scene>({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0 });
   const overAt = useRef(0);
 
+  // Today's board (and with it the day that seeds the shared stage). If the server cannot be reached, the daily run is simply not offered.
+  useEffect(() => { let live = true; getGameBoard().then((b) => { if (live) setBoard(b); }).catch(() => undefined); return () => { live = false; }; }, []);
   useEffect(() => { if (auth.gameBest && auth.gameBest > best) setBest(auth.gameBest); }, [auth.gameBest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The stage is drawn at the screen's real resolution (a whole multiple of the 300x220 world), so painted art stays sharp
@@ -300,9 +398,20 @@ export default function Play() {
     return () => ro.disconnect();
   }, [phase, view.w]);
   useEffect(() => { draw(); }, [px, draw]);
-  const resetScene = () => { scene.current = { fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0 }; };
-  const begin = useCallback(() => { game.current = createGame(); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0 }); setCopied(false); setPhase('play'); }, []);
-  const choose = (m: Member) => { setMember(m); game.current = createGame(); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0 }); setPhase('ready'); };
+  const resetScene = () => { scene.current = { fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0 }; };
+  const dailyOn = mode === 'daily' && !!board;
+  const begin = useCallback(() => {
+    // A daily run is the same stage for everyone today. The server is told when it starts, so it can check the score when it ends.
+    ranked.current = dailyOn; runP.current = null; setRank({ status: 'none' });
+    game.current = dailyOn && board ? createDailyGame(board.day) : createGame();
+    if (dailyOn && board) {
+      const day = board.day;
+      runP.current = Promise.resolve().then(() => auth.ensureSession?.()).then(() => startGameRun(member.id, day));
+      runP.current.catch(() => undefined);
+    }
+    resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setCopied(false); setPhase('play');
+  }, [dailyOn, board, member.id, auth]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (m: Member) => { setMember(m); game.current = dailyOn && board ? createDailyGame(board.day) : createGame(); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('ready'); };
 
   // Start loading the painted layers as soon as the page opens, and keep the idle stage fresh until they arrive.
   useEffect(() => { stageReady(); }, []);
@@ -332,20 +441,33 @@ export default function Play() {
         else if (e.kind === 'close') { pop(`Close! +${CLOSE_BONUS}`, e.y - 54); navigator.vibrate?.(12); }
         else if (e.kind === 'pick') sparkle(s.fx, e.x + 6, e.y, GOLD, 5);
         else if (e.kind === 'perfect') { pop(`Perfect! +${PERFECT_BONUS}`, e.y - 62); sparkle(s.fx, PLAYER_X, g.y - 20, GOLD, 14, 110); navigator.vibrate?.(15); }
-        else if (e.kind === 'power') { pop(e.power === 'shield' ? 'Shield!' : 'Magnet!', g.y - 56); sparkle(s.fx, PLAYER_X, g.y - 20, e.power === 'shield' ? BLUE : ['#ff6e60', '#ffd0ca'], 12, 100); navigator.vibrate?.(10); }
+        else if (e.kind === 'power') {
+          pop(e.power === 'shield' ? 'Shield!' : e.power === 'spot' ? 'Spotlight!' : 'Magnet!', g.y - 56);
+          sparkle(s.fx, PLAYER_X, g.y - 20, e.power === 'shield' ? BLUE : e.power === 'spot' ? ['#ffe98a', '#fffbe0'] : ['#ff6e60', '#ffd0ca'], 12, 100); navigator.vibrate?.(10);
+        }
+        else if (e.kind === 'bounce') { ring(s.fx, PLAYER_X, e.y - 6); dust(s.fx, PLAYER_X, e.y, 8); sparkle(s.fx, PLAYER_X, e.y - 10, ['#ff6a5d', '#e9e6df'], 8, 90); s.shake = Math.max(s.shake, 0.3); navigator.vibrate?.(14); }
+        else if (e.kind === 'crumble') { dust(s.fx, e.x, e.y, 10); s.shake = Math.max(s.shake, 0.2); }
         else { pop('Saved!', g.y - 56); sparkle(s.fx, PLAYER_X, g.y - 20, BLUE, 18, 130); s.shake = Math.max(s.shake, 0.5); navigator.vibrate?.(20); }
       }
       for (const p of s.pops) { p.life += dt; p.y -= 18 * dt; }
       s.pops = s.pops.filter((p) => p.life < POP_LIFE);
       updateParticles(s.fx, dt);
       setScore((v) => (v === g.score ? v : g.score));
-      const mg = Math.ceil(g.magnet);
-      setHud((h) => (h.picks === g.picks && h.shield === g.shield && h.magnet === mg ? h : { picks: g.picks, shield: g.shield, magnet: mg }));
+      const mg = Math.ceil(g.magnet), sl = Math.ceil(g.slow);
+      setHud((h) => (h.picks === g.picks && h.shield === g.shield && h.magnet === mg && h.slow === sl ? h : { picks: g.picks, shield: g.shield, magnet: mg, slow: sl }));
+      s.spot += ((g.slow > 0 ? 1 : 0) - s.spot) * Math.min(1, dt * 5);
       s.shake = Math.max(0, s.shake - dt * 3.5);
       if (g.over) {
         burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1;
         overAt.current = now; setPhase('over');
         navigator.vibrate?.(25);
+        if (ranked.current && runP.current && g.score > 0) {
+          setRank({ status: 'posting' });
+          const secs = Math.max(0.1, Math.floor(g.time * 100) / 100);
+          runP.current.then((id) => submitGameScore(id, g.score, g.picks, secs))
+            .then((b) => { setBoard(b); setRank({ status: 'ranked', rank: b.mine?.rank }); })
+            .catch((e: unknown) => { setRank({ status: 'unranked' }); if (String((e as Error)?.message ?? e).includes('WRONG_DAY')) getGameBoard().then(setBoard).catch(() => undefined); });
+        }
         if (g.score > best) { setBest(g.score); Promise.resolve().then(() => auth.saveGameBest(g.score)).catch(() => undefined); }
         draw();
         return;
@@ -402,7 +524,7 @@ export default function Play() {
   }, [tap, phase, begin]);
 
   async function copy() {
-    const text = `I ran ${score} m as ${member.name} in LP Showdown's Stage Hop. Beat that: ${window.location.origin}${import.meta.env.BASE_URL}play`;
+    const text = `I ran ${score} m as ${member.name} in ${ranked.current ? "today's " : ''}LP Showdown's Stage Hop${ranked.current && rank.rank ? ` (#${rank.rank} today)` : ''}. Beat that: ${window.location.origin}${import.meta.env.BASE_URL}play`;
     try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
   }
 
@@ -412,12 +534,25 @@ export default function Play() {
         <>
           <p className="label text-blood-bright">Mini game · one tap</p>
           <h1 className="display mt-2 text-5xl sm:text-7xl">Stage Hop</h1>
-          <p className="mt-3 max-w-xl text-bone-dim">Pick a member and run the rooftops of the stage. Tap anywhere to jump over the gear, across the gaps and up onto higher platforms. How far can you get?</p>
+          <p className="mt-3 max-w-xl text-bone-dim">Pick a member and run the rooftops of the stage. Tap anywhere to jump over the gear, across the gaps and up onto higher platforms. Bounce off pads, hop across loose planks. How far can you get?</p>
         </>
       ) : <h1 className="display text-4xl sm:text-5xl">Stage Hop</h1>}
 
       {phase === 'pick' ? (
         <div className="mt-8" data-testid="member-picker">
+          {board && (
+            <div className="mb-6" role="group" aria-label="Game mode">
+              <p className="label">Mode</p>
+              <div className="mt-3 grid max-w-xl grid-cols-2 gap-3">
+                {([['daily', "Today's run", 'The same stage for everyone. Your best score goes on today\'s board.'], ['free', 'Free run', 'A random stage every time. Just for fun, not ranked.']] as const).map(([id, title, text]) => (
+                  <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
+                    className={`border p-3 text-left ${mode === id ? 'border-blood-bright bg-white/10' : 'border-white/10 bg-white/[0.02] hover:border-white/30'}`}>
+                    <span className="display block text-2xl">{title}</span><span className="label block normal-case tracking-normal text-bone-mute">{text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="label">Choose your member</p>
           <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {MEMBERS.map((m) => (
@@ -429,6 +564,7 @@ export default function Play() {
               </li>
             ))}
           </ul>
+          {board && <div className="mt-8"><Board board={board} limit={10} /></div>}
         </div>
       ) : (
         <div className="mt-4 flex flex-col items-center gap-4" data-testid="stage">
@@ -446,12 +582,14 @@ export default function Play() {
                 </span>
                 {hud.shield && <span className="label text-[#7fd8ff]" data-testid="hud-shield">Shield</span>}
                 {hud.magnet > 0 && <span className="label text-[#ff8a7a]" data-testid="hud-magnet">Magnet {hud.magnet}s</span>}
+                {hud.slow > 0 && <span className="label text-[#ffe98a]" data-testid="hud-slow">Spotlight {hud.slow}s</span>}
               </div>
             )}
             {phase === 'ready' && (
               <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)' }}>
                 <p className="display animate-pulse text-2xl text-white">Tap to run and jump</p>
                 <p className="label mt-1 text-bone">Hold to jump higher · tap again in the air to jump twice</p>
+                {dailyOn && <p className="label mt-1 text-[#ffd23f]" data-testid="daily-note">Today&apos;s run · same stage for everyone</p>}
               </div>
             )}
             {phase === 'play' && score < 25 && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center label whitespace-nowrap text-white" style={{ textShadow: '0 1px 0 #000, 0 0 6px #000, 0 0 12px #000' }}>Hold = higher · air tap = 2nd jump</p>}
@@ -462,6 +600,9 @@ export default function Play() {
                   <p className="display mt-1 text-5xl sm:text-6xl">{score}<span className="label ml-2">m</span></p>
                   <p className="label mt-1">{score > 0 && score >= best ? 'New best' : `Best ${best}`}</p>
                   <p className="label mt-1 text-[#ffd23f]">{hud.picks} {hud.picks === 1 ? 'pick' : 'picks'}</p>
+                  {rank.status === 'posting' && <p className="label mt-1" data-testid="rank">Posting to today&apos;s board…</p>}
+                  {rank.status === 'ranked' && <p className="label mt-1 text-white" data-testid="rank">{rank.rank ? `You are #${rank.rank} today` : 'On today\'s board'}</p>}
+                  {rank.status === 'unranked' && <p className="label mt-1" data-testid="rank">Not posted to the board</p>}
                   <button type="button" autoFocus onClick={begin} className="btn-red mt-4 w-full">Again</button>
                   <div className="mt-2 flex gap-2">
                     <button type="button" onClick={copy} className="btn-ghost flex-1 whitespace-nowrap px-2">{copied ? 'Copied' : 'Copy score'}</button>
@@ -471,8 +612,9 @@ export default function Play() {
               </div>
             )}
           </div>
+          {board && ((phase === 'ready' && dailyOn) || (phase === 'over' && ranked.current)) && <Board board={board} limit={5} />}
           <p className="flex items-center gap-3 text-sm text-bone-dim"><Sprite member={member} size={2} /><span><strong className="text-white">{member.name}</strong> · best {best} m</span></p>
-          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. A shield takes one hit and a magnet pulls picks in. Everyone runs and jumps the same, so pick whoever you like.</p>
+          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. Bounce pads throw you high, so ride one and grab the arc above it. Loose planks in a wide gap fall soon after you land, so keep moving. A shield takes one hit, a magnet pulls picks in and the spotlight slows the stage for a few seconds. Everyone runs and jumps the same, so pick whoever you like.</p>
         </div>
       )}
     </main>
