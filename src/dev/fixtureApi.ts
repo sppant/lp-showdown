@@ -1,7 +1,8 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
+import { ApiError } from '@/lib/errors';
 
 const song = (n: number, slug: string, title: string, album: string, year: number, featuring: string | null = null): Song =>
   ({ id: `fx-${n}`, slug, title, featuring, album, release_year: year, artwork_url: null, track_number: n, youtube_id: null, preview_start: null });
@@ -10,6 +11,7 @@ const A = song(9, 'met-09-breaking-the-habit', 'Breaking the Habit', 'Meteora', 
 const B = song(8, 'ats-08-waiting-for-the-end', 'Waiting for the End', 'A Thousand Suns', 2010);
 
 let voted: string | null = null;
+let guessed: string | null = null;
 let signedAdmin = true;
 const base = { a: 412, b: 388 };
 
@@ -35,6 +37,17 @@ export const getHome = async (): Promise<HomeData> => ({
   },
 });
 
+const predictionStats = (): PredictionStats => ({
+  streak: 2, best: 3, played: 4, correct: 3,
+  current: { matchup_id: 'fx-m', guess_song_id: guessed, can_guess: !guessed && !voted },
+  last: { matchup_id: 'fx-p', day_number: 4, winner_song_id: 'fx-1', guess_song_id: 'fx-1', correct: true, crowd_right_pct: 71 },
+});
+export const getPredictionStats = async (): Promise<PredictionStats> => predictionStats();
+export const makePrediction = async (_m: string, songId: string): Promise<PredictionStats> => {
+  if (voted) throw new ApiError('PREDICTION_CLOSED');
+  if (guessed) throw new ApiError('ALREADY_PREDICTED');
+  guessed = songId; return predictionStats();
+};
 export const castVote = async (_m: string, songId: string): Promise<MatchupView> => { voted = songId; return view(); };
 
 export const getHallOfFame = async (): Promise<HallData> => {

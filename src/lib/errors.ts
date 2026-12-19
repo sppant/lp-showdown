@@ -8,6 +8,8 @@ export class ApiError extends Error {
 const MESSAGES: Record<string, string> = {
   AUTH_REQUIRED: 'Voting is temporarily unavailable. Please try again in a moment.',
   RATE_LIMITED: 'Too many votes have come from your network address for this matchup. Try again from another connection.',
+  PREDICTION_CLOSED: 'Guesses close once you have voted.',
+  ALREADY_PREDICTED: 'You already made your guess for this matchup.',
   ALREADY_VOTED: 'You already voted in this matchup. Votes are final.',
   VOTING_CLOSED: 'Voting for this matchup has closed.',
   VOTING_PAUSED: 'Voting is paused right now. Check back soon.',

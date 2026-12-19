@@ -1,12 +1,13 @@
+import { useEffect, useState } from 'react';
 import { Section, ErrorState, EmptyState, ConfigNeeded, MatchupSkeleton, Champion } from '@/components/StateBlocks';
 import { MatchupBoard } from '@/components/MatchupBoard';
-import { HomeSide, OnlinePills } from '@/components/HomeSide';
+import { GuessStrip, HomeSide, OnlinePills } from '@/components/HomeSide';
 import { Countdown, useServerNow } from '@/components/Countdown';
 import { useAuth } from '@/lib/auth';
-import { castVote } from '@/lib/api';
+import { castVote, getPredictionStats, makePrediction } from '@/lib/api';
 import { useHome } from '@/lib/useHome';
 import { formatEt } from '@/lib/time';
-import type { HomeData, MatchupView } from '@/lib/types';
+import type { HomeData, MatchupView, PredictionStats } from '@/lib/types';
 
 function Chip({ label, value, live, testId, className = '' }: { label: React.ReactNode; value: string; live?: boolean; testId?: string; className?: string }) {
   return (
@@ -32,12 +33,28 @@ export default function Home() {
   const auth = useAuth();
   const { data, error, loading, skewMs, reload, applyCurrent } = useHome(auth.userId);
   const now = useServerNow(skewMs, 1000);
+  const [pred, setPred] = useState<PredictionStats | null>(null);
 
   const cur = data?.current ?? null;
   const expired = !!cur?.ends_at && Date.parse(cur.ends_at) <= now;
   const status = data ? statusOf(data, cur, expired) : null;
   const t = data?.tournament ?? null;
   const champion = t?.status === 'completed' ? t.champion : null;
+
+  // The guessing record exists only for someone who already has a (silent) account; it refreshes after each vote.
+  const curId = data?.current?.id, myVote = data?.current?.my_vote ?? null;
+  useEffect(() => {
+    let alive = true;
+    if (!auth.userId) { setPred(null); return; }
+    Promise.resolve().then(() => getPredictionStats()).then((s) => alive && setPred(s)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [auth.userId, curId, myVote]);
+
+  async function guess(songId: string) {
+    if (!cur) return;
+    await auth.ensureSession();
+    setPred(await makePrediction(cur.id, songId));
+  }
 
   async function vote(songId: string) {
     if (!cur) return;
@@ -90,9 +107,9 @@ export default function Home() {
               : !t ? <EmptyState title="The tournament hasn’t started">Check back soon. The first matchup will appear here.</EmptyState>
               : champion ? <Champion song={champion} />
               : !cur ? <EmptyState title="Next matchup loading">The next battle opens at midnight ET.</EmptyState>
-              : <MatchupBoard key={cur.id} view={cur} expired={expired} onVote={vote} />}
+              : <><GuessStrip cur={cur} pred={pred} onGuess={guess} /><MatchupBoard key={cur.id} view={cur} expired={expired} onVote={vote} /></>}
           </div>
-          {data && t && <HomeSide cur={champion ? null : cur} previous={data.previous} />}
+          {data && t && <HomeSide cur={champion ? null : cur} previous={data.previous} pred={pred} />}
         </div>
       </Section>
 

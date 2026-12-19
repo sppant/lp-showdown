@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/lib/errors';
 import { home, matchup, songA, songB, tournament } from './fixtures';
 
-const api = vi.hoisted(() => ({ getHome: vi.fn(), castVote: vi.fn(), getPulse: vi.fn(), getMatchupCountries: vi.fn() }));
+const api = vi.hoisted(() => ({ getHome: vi.fn(), castVote: vi.fn(), getPulse: vi.fn(), getMatchupCountries: vi.fn(), getPredictionStats: vi.fn(), makePrediction: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
@@ -37,7 +37,7 @@ describe('Home — loading and error states', () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent(/cannot reach the server/i);
     await user().click(screen.getByRole('button', { name: /try again/i }));
-    expect(await screen.findByText('Breaking the Habit')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Breaking the Habit' })).toBeInTheDocument();
   });
 
   it('explains when the backend is not configured', async () => {

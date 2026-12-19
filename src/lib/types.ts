@@ -197,3 +197,14 @@ export interface PulseData {
   hours: AnalyticsData['hours'];
   previews: AnalyticsData['previews'];
 }
+
+export interface PredictionStats {
+  streak: number;
+  best: number;
+  played: number;
+  correct: number;
+  /** Today's matchup: the caller's guess, and whether a guess can still be made (no guess yet, no vote yet). */
+  current: { matchup_id: string; guess_song_id: string | null; can_guess: boolean } | null;
+  /** The most recently decided matchup, with the caller's result. */
+  last: { matchup_id: string; day_number: number; winner_song_id: string; guess_song_id: string | null; correct: boolean; crowd_right_pct: number | null } | null;
+}
