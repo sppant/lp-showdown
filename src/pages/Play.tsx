@@ -3,7 +3,10 @@ import { useAuth } from '@/lib/auth';
 import { getGameBoard, startGameRun, submitGameScore } from '@/lib/api';
 import type { GameBoard } from '@/lib/types';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
-import { SHEETS, drawDeckBlock, drawObstacleArt, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
+import { SHEETS, drawDeckBlock, drawObstacleArt, drawRunner, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
+import { newAnim, poseXform, runFrame, startTumble, tickAnim, tumbleAlpha, tumbling, FLIP_T, LAND_T, TAKEOFF_T, type Anim } from '@/lib/pose';
+import { setPixelScale, snap } from '@/lib/snap';
+import { drawBeams, drawFootGlow, drawMotes, drawVignette } from '@/lib/ambience';
 import { burst, drawParticles, dust, ring, sparkle, trailSparks, updateParticles, type Particle } from '@/lib/fx';
 import { ShareCardDialog, type CardSource } from '@/components/ShareResult';
 import { newUnlocks, nextTrail, trailFor, TRAILS, isUnlocked } from '@/lib/trails';
@@ -19,7 +22,7 @@ function Sprite({ member, size = 3 }: { member: Member; size?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const sheet = SHEETS[member.id];
   const cssH = SPRITE_H * size;
-  const cssW = sheet ? Math.round((sheet.cellW / sheet.cellH) * cssH) : SPRITE_W * size;
+  const cssW = sheet ? snap((sheet.cellW / sheet.cellH) * cssH) : SPRITE_W * size;
   // Painted art is drawn at the screen's real pixel density (at least 2x), so it stays sharp on phones and retina screens.
   const k = sheet ? Math.min(4, Math.max(2, Math.ceil(typeof window === 'undefined' ? 2 : window.devicePixelRatio || 2))) : 1;
   useEffect(() => {
@@ -32,7 +35,7 @@ function Sprite({ member, size = 3 }: { member: Member; size?: number }) {
 }
 
 function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, t: number) {
-  const x = Math.round(o.x), y = o.base - o.h, w = o.w, h = o.h;
+  const x = snap(o.x), y = o.base - o.h, w = o.w, h = o.h;
   if (drawObstacleArt(ctx, o.kind, x, y, w, h)) return;     // painted art when loaded; the drawn version below is the fallback
   const led = Math.floor(t * 3) % 2 === 0 ? '#ff4a3d' : '#a01c1c';
   const amp = (ax: number, aw: number) => {
@@ -118,7 +121,7 @@ function drawScaffold(ctx: CanvasRenderingContext2D, x: number, w: number, y0: n
   ctx.strokeStyle = '#34303d'; ctx.lineWidth = 2; ctx.fillStyle = '#34303d';
   const bay = 36, first = Math.floor((x + dist) / bay) * bay - dist;
   for (let px = first; px < x + w + bay; px += bay) {
-    ctx.fillRect(Math.round(px), y0, 3, y1 - y0);
+    ctx.fillRect(snap(px), y0, 3, y1 - y0);
     for (let yy = y0; yy < y1; yy += bay) {
       ctx.beginPath(); ctx.moveTo(px, yy); ctx.lineTo(px + bay, yy + bay); ctx.moveTo(px + bay, yy); ctx.lineTo(px, yy + bay); ctx.stroke();
     }
@@ -131,7 +134,7 @@ function drawPlank(ctx: CanvasRenderingContext2D, x: number, w: number, vtop: nu
   ctx.fillStyle = '#4a3526'; ctx.fillRect(x, vtop, w, 15);
   ctx.fillStyle = '#7a5a3c'; ctx.fillRect(x, vtop, w, 4);                                       // lit top
   ctx.fillStyle = '#2b1e15'; ctx.fillRect(x, vtop + 12, w, 3);
-  ctx.fillStyle = '#2b1e15'; for (let bx = x + 14; bx < x + w - 6; bx += 14) ctx.fillRect(Math.round(bx), vtop + 4, 1, 8);   // board joins
+  ctx.fillStyle = '#2b1e15'; for (let bx = x + 14; bx < x + w - 6; bx += 14) ctx.fillRect(snap(bx), vtop + 4, 1, 8);   // board joins
   ctx.fillStyle = '#d62828'; ctx.fillRect(x, vtop + 4, 5, 8); ctx.fillRect(x + w - 5, vtop + 4, 5, 8);                         // hazard ends
   ctx.fillStyle = '#e9e6df'; ctx.fillRect(x + 1, vtop + 6, 3, 2); ctx.fillRect(x + w - 4, vtop + 6, 3, 2);
   if (cracked > 0) {
@@ -145,7 +148,7 @@ function drawPlank(ctx: CanvasRenderingContext2D, x: number, w: number, vtop: nu
 function drawPad(ctx: CanvasRenderingContext2D, b: Pad) {
   if (b.x > W + 20 || b.x + b.w < -20) return;
   const squash = b.hit > 0 ? Math.sin((1 - b.hit / 0.3) * Math.PI) * 0.0 + (b.hit / 0.3 > 0.6 ? 0.35 : 1.25) : 1;     // squashed at the launch, then springs out
-  const x = Math.round(b.x), cx = x + b.w / 2, bottom = b.base - 4, h = 13 * squash, topY = bottom - h;
+  const x = snap(b.x), cx = x + b.w / 2, bottom = b.base - 4, h = 13 * squash, topY = bottom - h;
   ctx.fillStyle = '#17171b'; ctx.fillRect(x, bottom - 2, b.w, 4);
   ctx.strokeStyle = '#c9c4b8'; ctx.lineWidth = 1.6; ctx.beginPath();
   for (let i = 0; i <= 4; i++) { const yy = bottom - 2 - ((i / 4) * (h - 4)); const xx = cx + (i % 2 === 0 ? -6 : 6); if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); }
@@ -164,11 +167,11 @@ function drawDebris(ctx: CanvasRenderingContext2D, d: Debris) {
 
 /** One platform. `top` is where the runner's feet stand; the painted deck's lit edge is a little above that. */
 function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, dist: number, bottom: number) {
-  const x = Math.round(p.x), w = Math.round(p.w), vtop = p.top - 10;
+  const x = snap(p.x), w = snap(p.w), vtop = p.top - 10;
   if (x > W + 20 || x + w < -20) return;
   if (p.kind === 'plank') {
     const t = p.touched ?? 0, k = p.crumble ? Math.min(1, t / p.crumble) : 0;
-    drawPlank(ctx, x + (t > 0 ? Math.round(Math.sin(t * 90) * 1.2 * (0.4 + k)) : 0), w, vtop + (t > 0 ? Math.round(Math.sin(t * 60) * 1.5 * k) : 0), t > 0 ? k : 0);
+    drawPlank(ctx, x + (t > 0 ? snap(Math.sin(t * 90) * 1.2 * (0.4 + k)) : 0), w, vtop + (t > 0 ? snap(Math.sin(t * 60) * 1.5 * k) : 0), t > 0 ? k : 0);
     return;
   }
   if (p.kind === 'deck') {
@@ -180,7 +183,7 @@ function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, dist: number, 
     ctx.fillStyle = '#a3a9b8'; ctx.fillRect(x, vtop, w, 3);                       // lit top edge
     ctx.fillStyle = '#1a1c23'; ctx.fillRect(x, vtop + 17, w, 3);
     ctx.fillStyle = '#4a4f5e';
-    for (let gx = Math.floor((x + dist) / 8) * 8 - dist; gx < x + w; gx += 8) if (gx >= x - 8) ctx.fillRect(Math.max(x, Math.round(gx)), vtop + 6, Math.min(5, x + w - Math.round(gx)), 8);   // grating
+    for (let gx = Math.floor((x + dist) / 8) * 8 - dist; gx < x + w; gx += 8) if (gx >= x - 8) ctx.fillRect(Math.max(x, snap(gx)), vtop + 6, Math.min(5, x + w - snap(gx)), 8);   // grating
     ctx.fillStyle = '#d62828'; ctx.fillRect(x, vtop + 3, 2, 14);
   } else {
     drawScaffold(ctx, x, w, vtop + 50, bottom, dist);
@@ -189,9 +192,9 @@ function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, dist: number, 
     ctx.fillStyle = '#3d3c47'; ctx.fillRect(x, vtop, w, 6);                        // the slab you run on
     ctx.fillStyle = '#d62828'; ctx.fillRect(x, vtop, w, 2);
     for (let cx = Math.floor((x + dist) / 26) * 26 - dist; cx < x + w; cx += 26) {   // speaker cabinets below it
-      ctx.fillStyle = '#26252e'; ctx.fillRect(Math.round(cx) + 1, vtop + 9, 24, 38);
-      ctx.fillStyle = '#0d0c11'; ctx.beginPath(); ctx.arc(Math.round(cx) + 13, vtop + 28, 9, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#3a3945'; ctx.beginPath(); ctx.arc(Math.round(cx) + 13, vtop + 28, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#26252e'; ctx.fillRect(snap(cx) + 1, vtop + 9, 24, 38);
+      ctx.fillStyle = '#0d0c11'; ctx.beginPath(); ctx.arc(snap(cx) + 13, vtop + 28, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3a3945'; ctx.beginPath(); ctx.arc(snap(cx) + 13, vtop + 28, 3, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
@@ -209,25 +212,25 @@ function drawBackground(ctx: CanvasRenderingContext2D, g: Game, top: number) {
 
   // Far wall: dark speaker cabinets.
   for (let i = -1; i < 9; i++) {
-    const x = Math.round(i * 40 - wrap(d * 0.08, 40));
+    const x = snap(i * 40 - wrap(d * 0.08, 40));
     ctx.fillStyle = '#111115'; ctx.fillRect(x, 30, 38, GROUND - 30);
     ctx.fillStyle = '#17171c'; for (let yy = 36; yy < GROUND - 8; yy += 30) { ctx.fillRect(x + 4, yy, 30, 24); ctx.fillStyle = '#0d0d10'; ctx.fillRect(x + 12, yy + 6, 14, 12); ctx.fillStyle = '#17171c'; }
   }
   // Truss across the top with lamps and swinging beams.
   ctx.fillStyle = '#1b1b20'; ctx.fillRect(0, 0, W, 12);
-  ctx.fillStyle = '#2a2a31'; for (let xx = -wrap(d * 0.2, 18); xx < W; xx += 18) { ctx.fillRect(Math.round(xx), 2, 2, 8); ctx.fillRect(Math.round(xx) + 9, 0, 9, 2); ctx.fillRect(Math.round(xx) + 9, 10, 9, 2); }
+  ctx.fillStyle = '#2a2a31'; for (let xx = -wrap(d * 0.2, 18); xx < W; xx += 18) { ctx.fillRect(snap(xx), 2, 2, 8); ctx.fillRect(snap(xx) + 9, 0, 9, 2); ctx.fillRect(snap(xx) + 9, 10, 9, 2); }
   for (let i = 0; i < 5; i++) {
     const lx = wrap(i * 70 + 25 - d * 0.2, W + 70) - 35;
     const sway = Math.sin(t * 0.9 + i * 1.7) * 22;
     const red = i % 2 === 0;
     ctx.fillStyle = red ? 'rgba(255,74,61,0.13)' : 'rgba(233,230,223,0.09)';
     ctx.beginPath(); ctx.moveTo(lx - 3, 12); ctx.lineTo(lx + 3, 12); ctx.lineTo(lx + sway + 30, GROUND); ctx.lineTo(lx + sway - 30, GROUND); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#34343a'; ctx.fillRect(Math.round(lx) - 4, 10, 8, 5);
-    ctx.fillStyle = red ? '#ff4a3d' : '#e9e6df'; ctx.fillRect(Math.round(lx) - 2, 14, 4, 2);
+    ctx.fillStyle = '#34343a'; ctx.fillRect(snap(lx) - 4, 10, 8, 5);
+    ctx.fillStyle = red ? '#ff4a3d' : '#e9e6df'; ctx.fillRect(snap(lx) - 2, 14, 4, 2);
   }
   // Nearer amp stacks, moving faster.
   for (let i = -1; i < 6; i++) {
-    const x = Math.round(i * 64 - wrap(d * 0.3, 64));
+    const x = snap(i * 64 - wrap(d * 0.3, 64));
     ctx.fillStyle = '#16161a'; ctx.fillRect(x, GROUND - 52, 48, 52);
     ctx.fillStyle = '#1f1f25'; ctx.fillRect(x, GROUND - 52, 48, 2); ctx.fillRect(x, GROUND - 26, 48, 2);
     ctx.fillStyle = '#0e0e11'; for (let gx = x + 4; gx < x + 44; gx += 4) { ctx.fillRect(gx, GROUND - 46, 2, 16); ctx.fillRect(gx, GROUND - 22, 2, 18); }
@@ -242,12 +245,13 @@ function drawBackground(ctx: CanvasRenderingContext2D, g: Game, top: number) {
   ctx.fillStyle = '#d62828'; ctx.fillRect(0, GROUND, W, 2);
   ctx.fillStyle = 'rgba(214,40,40,0.18)'; ctx.fillRect(0, GROUND + 2, W, 6);
   ctx.fillStyle = '#26262d';
-  for (let xx = -wrap(d, 36); xx < W; xx += 36) ctx.fillRect(Math.round(xx), GROUND + 8, 2, H - GROUND - 8);
+  for (let xx = -wrap(d, 36); xx < W; xx += 36) ctx.fillRect(snap(xx), GROUND + 8, 2, H - GROUND - 8);
   ctx.fillStyle = '#121216'; ctx.fillRect(0, GROUND + 18, W, 2); ctx.fillRect(0, GROUND + 32, W, 2);
 }
 
 interface Pop { x: number; y: number; text: string; life: number }
-interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number; spot: number; trailT?: number }
+interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number; spot: number; trailT?: number; anim: Anim }
+const freshScene = (): Scene => ({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0, anim: newAnim() });
 
 
 /** A phone held upright gets a narrower, taller view, so the runner and the gear are drawn bigger. */
@@ -258,21 +262,26 @@ const POP_LIFE = 0.9;
 
 function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top: number) {
   ctx.save();
-  if (s.shake > 0) ctx.translate(Math.round((Math.random() - 0.5) * s.shake * 14), Math.round((Math.random() - 0.5) * s.shake * 10));
+  if (s.shake > 0) ctx.translate(snap((Math.random() - 0.5) * s.shake * 14), snap((Math.random() - 0.5) * s.shake * 10));
   ctx.translate(0, top);
+  const clock = performance.now() / 1000;
   drawBackground(ctx, g, top);
-  ctx.translate(0, -Math.round(g.cam * 2) / 2);          // from here on, everything is in the world that the view follows
+  drawBeams(ctx, clock, W, GROUND, top);
+  ctx.translate(0, -snap(g.cam));          // from here on, everything is in the world that the view follows
   for (const p of g.platforms) drawPlatform(ctx, p, g.dist, H + 60);
   for (const d of g.debris) drawDebris(ctx, d);
   for (const b of g.pads) drawPad(ctx, b);
-  for (const o of g.obstacles) if (o.x < W + 10) drawObstacle(ctx, o, g.time);
+  for (const o of g.obstacles) if (o.x < W + 10) {
+    ctx.fillStyle = 'rgba(24,8,6,0.34)'; ctx.beginPath(); ctx.ellipse(o.x + o.w / 2, o.base + 1, o.w * 0.58, 2.6, 0, 0, Math.PI * 2); ctx.fill();   // the gear sits on the deck
+    drawObstacle(ctx, o, g.time);
+  }
   for (const k of g.pickups) drawPickup(ctx, k, g.time);
 
   // Speed streaks once you are fast.
-  const fast = (speedFor(g.time) - 200) / 130;
+  const fast = (speedFor(g.time) - 200) / 250;
   if (fast > 0 && !g.over) {
     ctx.fillStyle = `rgba(233,230,223,${0.10 * Math.min(fast, 1)})`;
-    for (let i = 0; i < 5; i++) { const sx = wrap(i * 83 - g.dist * 1.6, W + 60) - 30; ctx.fillRect(Math.round(sx), 30 + ((i * 37) % (GROUND - 50)), 26, 1); }
+    for (let i = 0; i < 5; i++) { const sx = wrap(i * 83 - g.dist * 1.6, W + 60) - 30; ctx.fillRect(snap(sx), 30 + ((i * 37) % (GROUND - 50)), 26, 1); }
   }
 
   if (!g.over) {
@@ -280,13 +289,19 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
     if (floor !== null) {                                   // a shadow only where there is something to land on
       const lift = floor - g.y;
       const sw = Math.max(6, 13 - lift / 8); ctx.fillStyle = `rgba(70,32,12,${Math.max(0.12, 0.38 - lift / 260)})`; ctx.beginPath(); ctx.ellipse(PLAYER_X - 2, floor + 2, sw, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+      drawFootGlow(ctx, PLAYER_X - 2, floor, lift);
     }
     const sheet = SHEETS[m.id];
-    const painted = sheet && drawSheetFrame(ctx, sheet, !g.onGround ? sheet.jumpFrame : Math.floor(g.dist / 7) % sheet.runFrames, PLAYER_X, g.y + 1, sheet.heightUnits);
+    const xf = poseXform(s.anim, { onGround: g.onGround, vy: g.vy, speed01: (speedFor(g.time) - 150) / 300, idleT: g.time === 0 ? clock : null });
+    const painted = sheet && drawRunner(ctx, sheet, s.anim.air >= 1 ? sheet.jumpFrame : runFrame(g.dist, sheet.runFrames), PLAYER_X, g.y + 1, sheet.heightUnits, xf, 1, s.anim.air > 0 && s.anim.air < 1 ? { frame: sheet.jumpFrame, w: s.anim.air } : undefined);
     if (!painted) {
       const pose: Pose = !g.onGround ? 'jump' : RUN_CYCLE[Math.floor(g.dist / 9) % RUN_CYCLE.length];
-      drawSide(ctx, m, Math.round(PLAYER_X - (SPRITE_W * PX) / 2), Math.round(g.y - SPRITE_H * PX), PX, pose);
+      drawSide(ctx, m, snap(PLAYER_X - (SPRITE_W * PX) / 2), snap(g.y - SPRITE_H * PX), PX, pose);
     }
+  }
+  else if (s.anim.tumble && tumbling(s.anim)) {              // thrown back when you hit gear, or falling on when you miss the platform
+    const t = s.anim.tumble, sheet = SHEETS[m.id];
+    if (sheet) drawRunner(ctx, sheet, sheet.jumpFrame, t.x, t.y + 1, sheet.heightUnits, { sx: 1, sy: 1, lean: 0, flip: t.rot }, tumbleAlpha(t));
   }
   if (!g.over && g.magnet > 0) {                           // a soft pulsing ring while the magnet pulls
     const pulse = (g.time * 1.6) % 1;
@@ -308,8 +323,11 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
     ctx.fillStyle = '#ffd23f'; ctx.fillText(p.text, p.x, p.y);
   }
   ctx.globalAlpha = 1; ctx.textAlign = 'start';
+  ctx.save(); ctx.translate(0, snap(g.cam));   // back to screen coordinates for the light and air over everything
+  drawMotes(ctx, clock, g.dist, W, GROUND); drawVignette(ctx, W, H, top);
+  ctx.restore();
   if (s.spot > 0.01) {                                      // the spotlight: the stage goes dark and a cone of light follows you
-    ctx.save(); ctx.translate(0, Math.round(g.cam * 2) / 2);           // back to screen coordinates
+    ctx.save(); ctx.translate(0, snap(g.cam));           // back to screen coordinates
     const px = PLAYER_X, py = g.y - g.cam - 20;
     const dark = ctx.createRadialGradient(px, py, 24, px, py, 135);
     dark.addColorStop(0, 'rgba(6,4,14,0)'); dark.addColorStop(1, `rgba(6,4,14,${0.66 * s.spot})`);
@@ -424,7 +442,7 @@ export default function Play() {
   const [hud, setHud] = useState({ picks: 0, shield: false, magnet: 0, slow: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game>(createGame());
-  const scene = useRef<Scene>({ fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0 });
+  const scene = useRef<Scene>(freshScene());
   const overAt = useRef(0);
   // Daily goals, streak and the sound switch live in the fan's account. savedRef always holds the latest, for the game loop.
   const [saved, setSaved] = useState<Saved | null>(auth.gameSaved ?? null);
@@ -473,7 +491,7 @@ export default function Play() {
   const view = compact ? COMPACT : FULL;
   const draw = useCallback(() => {
     const ctx = canvasRef.current?.getContext('2d'); if (!ctx) return;
-    ctx.setTransform(scale.current, 0, 0, scale.current, 0, 0); ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(scale.current, 0, 0, scale.current, 0, 0); ctx.imageSmoothingEnabled = false; setPixelScale(scale.current);
     render(ctx, game.current, member, scene.current, view.top);
   }, [member, view.top]);
   useEffect(() => {
@@ -486,7 +504,7 @@ export default function Play() {
     return () => ro.disconnect();
   }, [phase, view.w]);
   useEffect(() => { draw(); }, [px, draw]);
-  const resetScene = () => { scene.current = { fx: [], pops: [], shake: 0, wasOnGround: true, dustT: 0, spot: 0 }; };
+  const resetScene = () => { scene.current = freshScene(); };
   const begin = useCallback(() => {
     // A daily run is the same stage for everyone today. The server is told when it starts, so it can check the score when it ends.
     if (!board) return;
@@ -497,7 +515,7 @@ export default function Play() {
     runP.current.catch(() => undefined);
     setUnlockedNow([]); setSharing(false);
     runStats.current = emptyRun(); announced.current = new Set(); combo.current = { n: 0, t: -9 };
-    unlock(); startLoop(() => 1 + Math.min(0.35, (speedFor(game.current.time) - 150) / 500));
+    unlock(); startLoop(() => 1 + Math.min(0.42, (speedFor(game.current.time) - 150) / 600));
     resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('play');
   }, [board, member.id, auth]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (m: Member) => { if (!board) return; setMember(m); game.current = createDailyGame(board.day); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('ready'); };
@@ -507,7 +525,7 @@ export default function Play() {
   useEffect(() => {
     if (phase !== 'ready') return;
     draw();
-    const t = window.setInterval(draw, 250);
+    const t = window.setInterval(draw, 50);
     return () => window.clearInterval(t);
   }, [phase, draw]);
 
@@ -518,17 +536,17 @@ export default function Play() {
     const tick = (now: number) => {
       const g = game.current, s = scene.current;
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      step(g, dt);
+      step(g, dt); tickAnim(s.anim, dt, g.onGround);
       // Dust: a puff on every landing and a trail while running.
-      if (g.onGround && !s.wasOnGround) { dust(s.fx, PLAYER_X - 4, g.y, 7); sfx('land'); }
+      if (g.onGround && !s.wasOnGround) { dust(s.fx, PLAYER_X - 4, g.y, 7); sfx('land'); s.anim.land = LAND_T; s.anim.flip = 0; }
       s.wasOnGround = g.onGround;
       const tr = trailRef.current; if (tr.colors && !g.over) { s.trailT = (s.trailT ?? 0) + dt; while (s.trailT > 0.03) { s.trailT -= 0.03; trailSparks(s.fx, PLAYER_X - 6, g.y, tr.colors); } }
       s.dustT += dt; if (g.onGround && s.dustT > 0.11) { s.dustT = 0; dust(s.fx, PLAYER_X - 8, g.y, 1); }
       for (const e of g.events.splice(0)) {
         const pop = (text: string, y: number) => s.pops.push({ x: PLAYER_X + 30, y: Math.max(16, y), text, life: 0 });
         const rs = runStats.current;
-        if (e.kind === 'jump') { dust(s.fx, PLAYER_X - 4, g.y, 4); sfx('jump'); }
-        else if (e.kind === 'air') { ring(s.fx, PLAYER_X, g.y - 18); navigator.vibrate?.(8); sfx('air'); }
+        if (e.kind === 'jump') { dust(s.fx, PLAYER_X - 4, g.y, 4); sfx('jump'); s.anim.takeoff = TAKEOFF_T; }
+        else if (e.kind === 'air') { ring(s.fx, PLAYER_X, g.y - 18); navigator.vibrate?.(8); sfx('air'); s.anim.flip = FLIP_T; }
         else if (e.kind === 'close') { rs.closes++; sfx('close'); pop(`Close! +${CLOSE_BONUS}`, e.y - 54); navigator.vibrate?.(12); }
         else if (e.kind === 'pick') { rs.picks++; combo.current = { n: g.time - combo.current.t < 0.5 ? combo.current.n + 1 : 0, t: g.time }; sfx('pick', combo.current.n); sparkle(s.fx, e.x + 6, e.y, GOLD, 5); }
         else if (e.kind === 'perfect') { rs.perfects++; sfx('perfect'); pop(`Perfect! +${PERFECT_BONUS}`, e.y - 62); sparkle(s.fx, PLAYER_X, g.y - 20, GOLD, 14, 110); navigator.vibrate?.(15); }
@@ -556,7 +574,7 @@ export default function Play() {
       s.spot += ((g.slow > 0 ? 1 : 0) - s.spot) * Math.min(1, dt * 5);
       s.shake = Math.max(0, s.shake - dt * 3.5);
       if (g.over) {
-        burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1;
+        burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1; s.anim.tumble = startTumble(g.cause, PLAYER_X, g.y);
         overAt.current = now; setPhase('over');
         navigator.vibrate?.(25); stopLoop(); sfx('crash');
         if (g.score > 0 && board) {
@@ -589,11 +607,11 @@ export default function Play() {
     let raf = 0; let last = performance.now();
     const tick = (now: number) => {
       const s = scene.current; const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      updateParticles(s.fx, dt); s.shake = Math.max(0, s.shake - dt * 3.5);
+      updateParticles(s.fx, dt); tickAnim(s.anim, dt); s.shake = Math.max(0, s.shake - dt * 3.5);
       for (const p of s.pops) { p.life += dt; p.y -= 18 * dt; }
       s.pops = s.pops.filter((p) => p.life < POP_LIFE);
       draw();
-      if (s.fx.length > 0 || s.pops.length > 0 || s.shake > 0) raf = requestAnimationFrame(tick);
+      if (s.fx.length > 0 || s.pops.length > 0 || s.shake > 0 || tumbling(s.anim)) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);

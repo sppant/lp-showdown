@@ -88,7 +88,16 @@ const SIZES: Record<ObstacleKind, { w: number; h: number }> = {
   amp: { w: 20, h: 26 }, amps: { w: 34, h: 26 }, monitor: { w: 30, h: 18 }, stack: { w: 20, h: 44 }, cable: { w: 24, h: 13 },
 };
 
-export const speedFor = (time: number) => Math.min(150 + time * 4.5, 330);
+/**
+ * The pace of the stage. It builds quickly to 330 in the first 40 seconds, then keeps climbing, more slowly, to 450 at 200 seconds
+ * (3 minutes 20) and stays there; the gear, gaps and planks keep getting denser for a while after that (see `fill`). The server
+ * checks scores against this same curve (migration 0016), so change both together.
+ */
+export const RAMP_FAST = 40, RAMP_END = 200, SPEED_START = 150, SPEED_MID = 330, SPEED_TOP = 450;
+export const speedFor = (time: number) => time <= RAMP_FAST ? SPEED_START + time * 4.5
+  : time <= RAMP_END ? SPEED_MID + ((time - RAMP_FAST) * (SPEED_TOP - SPEED_MID)) / (RAMP_END - RAMP_FAST) : SPEED_TOP;
+/** How far along the long climb (0 at the start, 1 at four minutes) the stage is. Everything that gets harder over time follows it. */
+export const hardness = (gt: number) => Math.min(Math.max(gt - RAMP_FAST, 0) / 200, 1);
 
 /** Seconds in the air for a full jump that ends dy units lower (positive) or higher (negative) than it started. */
 export const tAir = (dy: number) => (JUMP_V + Math.sqrt(Math.max(0, JUMP_V * JUMP_V + 2 * GRAVITY * dy))) / GRAVITY;
@@ -106,9 +115,10 @@ export function hashString(str: string): number {
 /** The random numbers for platform number n of a stage: its own stream, so no platform depends on how many numbers another one used. */
 const streamFor = (seed: number, n: number) => mulberry32(seed ^ Math.imul(n + 1, 0x9e3779b1));
 /** The game clock at which the runner has covered `d` units (the inverse of the speed curve). */
-export const timeAtDist = (d: number) => (d <= 9600 ? (-150 + Math.sqrt(22500 + 9 * Math.max(0, d))) / 4.5 : 40 + (d - 9600) / 330);
+export const timeAtDist = (d: number) => (d <= 9600 ? (-150 + Math.sqrt(22500 + 9 * Math.max(0, d))) / 4.5
+  : d <= 72000 ? 40 + (-330 + Math.sqrt(330 * 330 + 1.5 * (d - 9600))) / 0.75 : 200 + (d - 72000) / 450);
 /** Distance covered by game time t. */
-export const distAtTime = (t: number) => (t <= 40 ? 150 * t + 2.25 * t * t : 9600 + 330 * (t - 40));
+export const distAtTime = (t: number) => (t <= 40 ? 150 * t + 2.25 * t * t : t <= 200 ? 9600 + 330 * (t - 40) + 0.375 * (t - 40) * (t - 40) : 72000 + 450 * (t - 200));
 /** The stage everyone shares on a given day (the day is a text key such as 2026-12-19). */
 export const createDailyGame = (day: string) => createGame(mulberry32(hashString(`lp-showdown-stage-hop:${day}`)));
 
@@ -161,7 +171,7 @@ function fill(g: Game) {
     // Everything about a platform comes from the seed, its number, and the time the runner reaches it (worked out from how far
     // along the stage it is). Never from the clock or the frame rate, so every player on the same seed gets exactly the same stage.
     const gt = timeAtDist(g.wx), rnd = streamFor(g.seed, g.count++);
-    const f = Math.min(gt / 60, 1);
+    const f = Math.min(gt / 60, 1), h = hardness(gt);
     const vLo = speedFor(gt), vHi = speedFor(gt + 3);
     const prev = g.lastTop;
     const r = rnd();
@@ -177,7 +187,7 @@ function fill(g: Game) {
     // Now and then a wide gap gets a stepping-stone plank in the middle: two shorter gaps, each as crossable as any other.
     // The plank is short enough to run across well before it falls, and sits between the two heights.
     let plank: Platform | null = null, gapIn = 0;
-    if (gt > 8 && rnd() < 0.2 + 0.1 * f) {
+    if (gt > 8 && rnd() < 0.2 + 0.1 * f + 0.1 * h) {
       const topP = clampTop(Math.round((prev + top) / 2)), d1 = topP - prev, d2 = top - topP;
       const h1 = 0.33 * vLo * tAir(d1), h2 = 0.33 * vLo * tAir(d2);
       if (h1 >= PLANK_GAP_MIN + 6 && h2 >= PLANK_GAP_MIN + 6) {
@@ -190,16 +200,16 @@ function fill(g: Game) {
     }
     if (!plank) {
       const maxGap = vLo * tAir(dy) * 0.55;
-      if (rnd() < 0.3 + 0.3 * f && maxGap >= 44) gap = 44 + rnd() * (maxGap - 44);
+      if (rnd() < 0.3 + 0.3 * f + 0.1 * h && maxGap >= 44) gap = 44 + rnd() * (maxGap - 44);
       // Platforms that join with no gap must differ in height, or there would be no visible edge at all.
       if (gap === 0 && Math.abs(dy) < 14) { top = clampTop(prev > 140 ? prev - 30 : prev + 30); dy = top - prev; from = prev; }
     }
 
     const arrive = Math.max(0, vHi * tAir(dy) - gap);            // how far in you can land after jumping from the edge
-    const lead = vHi * 0.3 + 34;                                  // room before the next edge, to get ready for it
-    const hasObs = gt > 4 && rnd() < 0.55;
+    const lead = vHi * (0.3 - 0.05 * h) + 34 - 8 * h;              // room before the next edge, to get ready for it (a little less as the stage heats up)
+    const hasObs = gt > 4 && rnd() < 0.55 + 0.15 * h;
     const hasPad = !hasObs && gt > 6 && rnd() < 0.2;
-    let len: number, obsAt = 0, padAt = 0, kind: ObstacleKind = 'amp';
+    let len: number, obsAt = 0, obsAt2 = -1, padAt = 0, kind: ObstacleKind = 'amp', kind2: ObstacleKind = 'amp';
     if (hasPad) {
       // A pad throws you into a long flight, so the platform has room to land again (and a little spare for a second jump).
       padAt = arrive + 30 + rnd() * 20;
@@ -210,7 +220,14 @@ function fill(g: Game) {
       else if (r2 < 0.72 + 0.12 * f) kind = 'stack'; else kind = 'amps';
       const { w } = SIZES[kind];
       obsAt = arrive + vHi * 0.45 + 30 + rnd() * 40;
-      len = obsAt + w + vHi * AIR_TIME * 0.6 + 40 + lead + rnd() * 50;
+      let end = obsAt + w;
+      // Later in a run, gear comes in pairs: land, and there is just time to jump again.
+      if (gt > 50 && rnd() < 0.5 * h) {
+        kind2 = rnd() < 0.5 ? 'amp' : 'monitor';
+        obsAt2 = end + vHi * (AIR_TIME + 0.2) + rnd() * 20;
+        end = obsAt2 + SIZES[kind2].w;
+      }
+      len = end + vHi * AIR_TIME * 0.6 + 40 + lead + rnd() * 50;
     } else {
       len = arrive + 80 + lead + rnd() * 120;
     }
@@ -221,6 +238,7 @@ function fill(g: Game) {
     const rs = rnd();
     g.platforms.push({ x, w: len, top, kind: rs < 0.55 ? 'deck' : rs < 0.8 ? 'truss' : 'roof' });
     if (hasObs) g.obstacles.push({ x: x + obsAt, w: SIZES[kind].w, h: SIZES[kind].h, kind, base: top });
+    if (hasObs && obsAt2 >= 0) g.obstacles.push({ x: x + obsAt2, w: SIZES[kind2].w, h: SIZES[kind2].h, kind: kind2, base: top });
     if (hasPad) g.pads.push({ x: x + padAt, w: PAD_W, base: top, hit: 0, used: false });
     placePickups(g, { rnd, gt, x, len, top, prev: from, gap, dy, arrive, lead, hasObs, obsAt, obsW: hasObs ? SIZES[kind].w : 0, pad: hasPad ? padAt : undefined });
     g.wx += x + len - g.nextX;

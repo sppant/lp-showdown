@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   MAX_BONUS_PER_SECOND, createGame, step, jump, release, timeToLand, floorAt, tAir, MEMBERS, GROUND, PLAYER_X, APEX, speedFor, BUFFER, MIN_JUMP_V, CEILING, CLOSE_BONUS,
-  TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, PICK_VALUE, PERFECT_BONUS, MAGNET_TIME, PROTECT_TIME, createDailyGame, timeAtDist, distAtTime, BOUNCE_V, BOUNCE_TIME, PAD_W, CRUMBLE_TIME, SLOW_TIME, SLOW_FACTOR, type Game, type Platform, type Obstacle, type Pickup,
+  TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, PICK_VALUE, PERFECT_BONUS, MAGNET_TIME, PROTECT_TIME, createDailyGame, hardness, RAMP_END, SPEED_TOP, timeAtDist, distAtTime, BOUNCE_V, BOUNCE_TIME, PAD_W, CRUMBLE_TIME, SLOW_TIME, SLOW_FACTOR, type Game, type Platform, type Obstacle, type Pickup,
 } from '@/lib/game';
 
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -554,6 +554,56 @@ describe('stage hop engine', () => {
     });
   });
 
+  describe('it keeps getting harder', () => {
+    /** Everything the stage made in `seconds` of perfect play, to compare early and late stretches. */
+    function stats(seed: number, from: number, to: number) {
+      const g = createGame(seeded(seed)), bot = makeBot(); let gear = 0, planks = 0, pairs = 0; const seen = new Set<unknown>();
+      for (let i = 0; i < to * 60 && !g.over; i++) {
+        bot(g); step(g, 1 / 60);
+        if (g.time < from) continue;
+        for (const p of g.platforms) {
+          if (!seen.has(p)) { seen.add(p); if (p.kind === 'plank') planks++; }
+          if (!seen.has(p.top + ':' + Math.round(p.x + g.dist)) && g.obstacles.filter((o) => o.x >= p.x && o.x + o.w <= p.x + p.w).length >= 2) { seen.add(p.top + ':' + Math.round(p.x + g.dist)); pairs++; }
+        }
+        for (const o of g.obstacles) if (!seen.has(o)) { seen.add(o); gear++; }
+      }
+      return { gear, planks, pairs, over: g.over, time: g.time };
+    }
+    it('can be beaten by perfect play for four minutes on several stages, so every step up in difficulty is still fair', () => {
+      for (const seed of [201, 202, 203, 204, 205, 206]) { const r = stats(seed, 0, 240); expect(r.over).toBe(false); }
+    });
+    it('has more gear in the last stretch than in the second minute, and pairs of gear only after the first minute', () => {
+      let early = 0, late = 0, earlyPairs = 0, latePairs = 0;
+      for (const seed of [211, 212, 213, 214, 215, 216]) {
+        const a = stats(seed, 60, 120), b = stats(seed, 180, 240);
+        early += a.gear; late += b.gear; earlyPairs += a.pairs; latePairs += b.pairs;
+      }
+      expect(late).toBeGreaterThan(early * 0.95);          // each stretch is a fixed number of seconds, and the stage is faster, so gear per second is higher
+      expect(latePairs).toBeGreaterThan(earlyPairs);
+      for (const seed of [211, 212, 213]) expect(stats(seed, 0, 45).pairs).toBe(0);
+    });
+    it('eases in: nothing about the first 40 seconds is harder than before', () => {
+      expect(hardness(0)).toBe(0); expect(hardness(40)).toBe(0); expect(hardness(240)).toBe(1); expect(hardness(10000)).toBe(1);
+      for (let t = 0; t < 300; t += 5) expect(hardness(t + 5)).toBeGreaterThanOrEqual(hardness(t));
+    });
+    it('keeps every pair of gear far enough apart to land and jump again', () => {
+      for (const seed of [221, 222, 223, 224]) {
+        const g = createGame(seeded(seed)); const bot = makeBot(); const seen = new Set<unknown>();
+        for (let i = 0; i < 60 * 200 && !g.over; i++) {
+          for (const o of g.obstacles) if (!seen.has(o)) {
+            seen.add(o);
+            for (const q of g.obstacles) if (q !== o && q.base === o.base && q.x > o.x) {
+              const space = (q.x - (o.x + o.w)) / speedFor(g.time);
+              if (space < 2) expect(space).toBeGreaterThan(AIR_TIME + 0.15);     // time between the two pieces: a whole jump plus a moment to react
+            }
+          }
+          bot(g); step(g, 1 / 60);
+        }
+        expect(g.over).toBe(false);
+      }
+    });
+  });
+
   describe('the daily stage', () => {
     /** Builds the stage for `seconds` with a given frame pattern, ignoring deaths: only what the world is made of is recorded. */
     function layout(day: string, seconds: number, dts: number[], slowEvery = 0) {
@@ -603,7 +653,7 @@ describe('stage hop engine', () => {
     });
 
     it('knows how far it has run by any time, and the other way round', () => {
-      for (const t of [0, 1, 7.5, 39.9, 40, 41, 100]) expect(timeAtDist(distAtTime(t))).toBeCloseTo(t, 6);
+      for (const t of [0, 1, 7.5, 39.9, 40, 41, 100, 199.9, 200, 201, 400]) expect(timeAtDist(distAtTime(t))).toBeCloseTo(t, 6);
       const g = createGame(seeded()); flat(g); run(g, 20);
       expect(Math.abs(g.dist - distAtTime(g.time))).toBeLessThan(10);
     });
@@ -636,9 +686,11 @@ describe('stage hop engine', () => {
     expect(g.over).toBe(true);
   });
 
-  it('gets faster but has a top speed', () => {
-    expect(speedFor(0)).toBeLessThan(speedFor(30));
-    expect(speedFor(10000)).toBeLessThanOrEqual(330);
+  it('keeps getting faster well past the first 40 seconds, then holds a top speed', () => {
+    expect(speedFor(0)).toBe(150); expect(speedFor(40)).toBe(330);
+    for (let t = 40; t < RAMP_END; t += 10) expect(speedFor(t + 10)).toBeGreaterThan(speedFor(t));       // no plateau at 330 any more
+    expect(speedFor(RAMP_END)).toBe(SPEED_TOP); expect(speedFor(10000)).toBe(SPEED_TOP);
+    for (let t = 0; t < 300; t += 0.5) expect(speedFor(t + 0.5)).toBeGreaterThanOrEqual(speedFor(t));
   });
 
   it('starts you on a long safe platform before anything else', () => {

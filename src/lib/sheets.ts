@@ -1,3 +1,4 @@
+import { snap } from '@/lib/snap';
 import emilyUrl from '@/assets/runner/emily.png';
 import bradUrl from '@/assets/runner/brad.png';
 import colinUrl from '@/assets/runner/colin.png';
@@ -26,6 +27,22 @@ export function sheetImage(sheet: Sheet): HTMLImageElement | null {
     img = new Image(); img.src = sheet.url; cache.set(sheet.url, img);
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+/** The same frame, squashed, leaned or spun about its feet or body (see pose.ts), with a warm pool of light on the deck beneath it. */
+export function drawRunner(ctx: CanvasRenderingContext2D, sheet: Sheet, frame: number, x: number, feetY: number, dh: number,
+  xf: { sx: number; sy: number; lean: number; flip: number }, alpha = 1, over?: { frame: number; w: number }) {
+  const img = sheetImage(sheet); if (!img) return false;
+  const dw = (sheet.cellW / sheet.cellH) * dh;
+  ctx.save();
+  ctx.translate(x, feetY); ctx.rotate(xf.lean); ctx.scale(xf.sx, xf.sy);
+  if (xf.flip) { ctx.translate(0, -dh * 0.45); ctx.rotate(xf.flip); ctx.translate(0, dh * 0.45); }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  const cell = (f: number, a: number) => { ctx.globalAlpha = a; ctx.drawImage(img, f * sheet.cellW, 0, sheet.cellW, sheet.cellH, -dw / 2, -dh, dw, dh); };
+  if (over && over.w > 0.01) { cell(frame, alpha * (1 - over.w)); cell(over.frame, alpha * over.w); }   // a short cross-fade between two poses, instead of a pop
+  else cell(frame, alpha);
+  ctx.restore(); ctx.imageSmoothingEnabled = false;
+  return true;
 }
 
 export function drawSheetFrame(ctx: CanvasRenderingContext2D, sheet: Sheet, frame: number, dx: number, dyBottom: number, dh: number) {
@@ -60,9 +77,9 @@ export function drawStage(ctx: CanvasRenderingContext2D, dist: number, worldW: n
   const tile = (img: HTMLImageElement, dy: number, dh: number, offset: number) => {
     const dw = Math.ceil((img.naturalWidth / img.naturalHeight) * dh), period = dw * 2, start = -(((offset % period) + period) % period);
     for (let i = 0; start + i * dw < worldW + 1; i++) {
-      const x = Math.floor(start + i * dw);
-      if (i % 2 === 0) ctx.drawImage(img, x, dy, dw + 1, dh);
-      else { ctx.save(); ctx.translate(x + dw + 1, 0); ctx.scale(-1, 1); ctx.drawImage(img, 0, dy, dw + 1, dh); ctx.restore(); }
+      const x = start + i * dw;                      // a fractional position: the far layers drift a fraction of a pixel a frame, so snapping them to whole units would make them step
+      if (i % 2 === 0) ctx.drawImage(img, x, dy, dw + 1.5, dh);
+      else { ctx.save(); ctx.translate(x + dw + 1.5, 0); ctx.scale(-1, 1); ctx.drawImage(img, 0, dy, dw + 1.5, dh); ctx.restore(); }
     }
   };
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
@@ -83,11 +100,11 @@ export function drawDeckBlock(ctx: CanvasRenderingContext2D, x: number, w: numbe
   const deck = layer(deckUrl); if (!deck) return false;
   const dy = top - (GROUND_REF - DECK_TOP), dh = 76, dw = Math.ceil((deck.naturalWidth / deck.naturalHeight) * dh);
   ctx.save();
-  ctx.beginPath(); ctx.rect(Math.round(x), dy, Math.round(w), dh); ctx.clip();
+  ctx.beginPath(); ctx.rect(snap(x), dy, snap(w), dh); ctx.clip();
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const u0 = Math.floor((x + dist) / dw), u1 = Math.ceil((x + w + dist) / dw);
   for (let i = u0; i <= u1; i++) {
-    const sx = Math.floor(i * dw - dist);
+    const sx = snap(i * dw - dist);
     if (((i % 2) + 2) % 2 === 0) ctx.drawImage(deck, sx, dy, dw + 1, dh);
     else { ctx.save(); ctx.translate(sx + dw + 1, 0); ctx.scale(-1, 1); ctx.drawImage(deck, 0, dy, dw + 1, dh); ctx.restore(); }
   }
@@ -108,7 +125,7 @@ export function drawObstacleArt(ctx: CanvasRenderingContext2D, kind: string, x: 
   ctx.save();
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.shadowColor = 'rgba(40,16,16,0.55)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;      // a soft dark edge so hazards stand out from the bright scenery
-  ctx.drawImage(obstacleImg, r[0], r[1], r[2], r[3], Math.round(x), Math.round(y), w, h);
+  ctx.drawImage(obstacleImg, r[0], r[1], r[2], r[3], snap(x), snap(y), w, h);
   ctx.restore();
   return true;
 }

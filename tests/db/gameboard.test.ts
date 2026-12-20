@@ -105,11 +105,11 @@ describe('stage hop daily board', () => {
 
     it('refuses a score beyond what that time can earn, and allows a very good real run', async () => {
       const a = await t.user();
-      // 60 s of play: distance 150*60... capped model: 9600+330*20 = 16200 units = 1350 points, plus at most 8 a second and 25
+      // 60 s of play: 9600 + 330*20 + 0.375*20*20 = 16350 units = 1362 points, plus at most 8 a second and 25
       const run = await start(a); await aged(run, 70);
-      expect(await t.err(() => submit(a, run, 1350 + 8 * 60 + 26, 0, 60))).toMatch(/IMPOSSIBLE_SCORE/);
+      expect(await t.err(() => submit(a, run, 1362 + 8 * 60 + 26, 0, 60))).toMatch(/IMPOSSIBLE_SCORE/);
       const run2 = await start(a); await aged(run2, 70);
-      expect(await t.err(() => submit(a, run2, 1350 + 8 * 60 + 25, 0, 60))).toBeNull();
+      expect(await t.err(() => submit(a, run2, 1362 + 8 * 60 + 25, 0, 60))).toBeNull();
       const run3 = await start(a); await aged(run3, 70);
       expect(await t.err(() => submit(a, run3, 99999, 0, 60))).toMatch(/IMPOSSIBLE_SCORE/);
       const run4 = await start(a); await aged(run4, 70);
@@ -147,7 +147,7 @@ describe('stage hop daily board', () => {
     });
 
     it('matches the distance the game itself reports for the same time', async () => {
-      for (const [s, d] of [[0, 0], [10, 1725], [40, 9600], [100, 29400]] as const) {
+      for (const [s, d] of [[0, 0], [10, 1725], [40, 9600], [100, 30750], [200, 72000], [300, 117000]] as const) {
         expect(Number((await t.one<{ d: string }>(`select public._game_distance($1) as d`, [s])).d)).toBeCloseTo(d, 3);
       }
     });
