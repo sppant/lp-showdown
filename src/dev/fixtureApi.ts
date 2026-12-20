@@ -1,6 +1,6 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { GhostData, GameBoard, GameBoardRow, ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { GameBoard, GameBoardRow, ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
 import { ApiError } from '@/lib/errors';
 
@@ -178,16 +178,7 @@ const gameBoard = (): GameBoard => {
 let fxRun = 0; const fxMembers = new Map<string, string>();
 export const getGameBoard = async (): Promise<GameBoard> => gameBoard();
 export const startGameRun = async (member: string, _day: string): Promise<string> => { const id = `fx-run-${++fxRun}`; fxMembers.set(id, member); return id; };
-// Made-up ghosts, only for looking at the layout: a runner that stays on the first deck, so it only fits the first stretch of any stage.
-const fxGhost = (name: string, member: string, score: number, secs: number, mine = false): GhostData => {
-  const samples: number[] = [];
-  for (let i = 0; i <= secs * 10; i++) { const s = i / 10; samples.push(Math.round(150 * s + 2.25 * s * s), 154 - Math.round(Math.max(0, Math.sin(s * 2.2)) * 50), Math.sin(s * 2.2) > 0.05 ? 1 : 0); }
-  return { name, member, score, samples, mine };
-};
-let fxMineGhost: GhostData | null = null;
-export const getGameGhost = async (which: 'leader' | 'mine'): Promise<GhostData | null> => which === 'mine' ? fxMineGhost : fxGhost('NeonRiff42', 'emily', 612, 14);
-export const getGameChallenge = async (run: string): Promise<GhostData | null> => run.startsWith('00000000') ? null : fxGhost('CrimsonEcho07', 'brad', 540, 12);
-export const submitGameScore = async (run: string, score: number, _picks: number, secs: number, ghost?: number[]): Promise<GameBoard> => {
-  if (score > 0 && (!fxMine || score > fxMine.score)) { fxMine = { score, member: fxMembers.get(run) ?? 'mike' }; if (ghost) fxMineGhost = { name: 'GoldenSiren31', member: fxMine.member, score, samples: ghost, mine: true }; void secs; }
+export const submitGameScore = async (run: string, score: number, _picks: number, _secs: number): Promise<GameBoard> => {
+  if (score > 0 && (!fxMine || score > fxMine.score)) fxMine = { score, member: fxMembers.get(run) ?? 'mike' };
   return gameBoard();
 };

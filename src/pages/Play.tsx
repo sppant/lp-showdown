@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { getGameBoard, getGameChallenge, getGameGhost, startGameRun, submitGameScore } from '@/lib/api';
-import { useSearchParams } from 'react-router-dom';
-import { createRecorder, defaultRace, ghostAt, ghostEnd, isRecording, isRunId, record } from '@/lib/ghost';
-import type { GameBoard, GhostData } from '@/lib/types';
+import { getGameBoard, startGameRun, submitGameScore } from '@/lib/api';
+import type { GameBoard } from '@/lib/types';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
 import { SHEETS, drawDeckBlock, drawObstacleArt, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
 import { burst, drawParticles, dust, ring, sparkle, trailSparks, updateParticles, type Particle } from '@/lib/fx';
@@ -249,27 +247,8 @@ function drawBackground(ctx: CanvasRenderingContext2D, g: Game, top: number) {
 }
 
 interface Pop { x: number; y: number; text: string; life: number }
-interface GhostRun { data: GhostData; end: { dist: number; y: number; t: number }; passed: boolean }
-interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number; spot: number; trailT?: number; ghost?: GhostRun }
+interface Scene { fx: Particle[]; pops: Pop[]; shake: number; wasOnGround: boolean; dustT: number; spot: number; trailT?: number }
 
-/** The ghost: a see-through copy of a recorded run, with a flag where that run ended. Drawn in the world, under the live runner. */
-function drawGhost(ctx: CanvasRenderingContext2D, g: Game, gh: GhostRun) {
-  const fx = PLAYER_X + (gh.end.dist - g.dist);
-  if (fx > -20 && fx < W + 30) {                                  // the flag, where the ghost's run ended
-    const fy = Math.min(gh.end.y, 168);
-    ctx.fillStyle = '#e9e6df'; ctx.fillRect(Math.round(fx), fy - 40, 2, 40);
-    ctx.fillStyle = '#7fd8ff'; ctx.beginPath(); ctx.moveTo(fx + 2, fy - 40); ctx.lineTo(fx + 20, fy - 34); ctx.lineTo(fx + 2, fy - 28); ctx.closePath(); ctx.fill();
-    ctx.font = "8px Anton, Impact, sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(233,248,255,0.95)'; ctx.fillText(`${gh.data.score} m`, fx + 3, fy - 44); ctx.textAlign = 'start';
-  }
-  const pose = ghostAt(gh.data.samples, g.time);
-  if (!pose) return;
-  const sheet = SHEETS[gh.data.member];
-  ctx.save(); ctx.globalAlpha = 0.4;
-  if (sheet) drawSheetFrame(ctx, sheet, pose.air ? sheet.jumpFrame : Math.floor(pose.dist / 7) % sheet.runFrames, PLAYER_X, pose.y + 1, sheet.heightUnits);
-  else { ctx.fillStyle = '#7fd8ff'; ctx.fillRect(PLAYER_X - 5, pose.y - 30, 10, 30); }
-  ctx.globalAlpha = 0.85; ctx.font = "7px Anton, Impact, sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = '#bfe8ff'; ctx.fillText(gh.data.name, PLAYER_X, pose.y - 46); ctx.textAlign = 'start';
-  ctx.restore();
-}
 
 /** A phone held upright gets a narrower, taller view, so the runner and the gear are drawn bigger. */
 interface View { w: number; h: number; top: number }
@@ -288,7 +267,6 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
   for (const b of g.pads) drawPad(ctx, b);
   for (const o of g.obstacles) if (o.x < W + 10) drawObstacle(ctx, o, g.time);
   for (const k of g.pickups) drawPickup(ctx, k, g.time);
-  if (s.ghost) drawGhost(ctx, g, s.ghost);
 
   // Speed streaks once you are fast.
   const fast = (speedFor(g.time) - 200) / 130;
@@ -428,41 +406,6 @@ function Trails({ picks, current, onChoose, fresh }: { picks: number; current: s
   );
 }
 
-type RaceKey = 'challenge' | 'mine' | 'leader' | 'off';
-/** Choose which ghost to race: a friend's challenge, your best, today's leader, or none. */
-function RaceChips({ ghosts, value, onChoose }: { ghosts: { challenge?: GhostData | null; mine?: GhostData | null; leader?: GhostData | null }; value: RaceKey; onChoose: (k: RaceKey) => void }) {
-  const opts: { key: RaceKey; label: string }[] = [];
-  if (ghosts.challenge) opts.push({ key: 'challenge', label: `${ghosts.challenge.name} · ${ghosts.challenge.score} m` });
-  if (ghosts.mine) opts.push({ key: 'mine', label: `Your best · ${ghosts.mine.score} m` });
-  if (ghosts.leader && !ghosts.leader.mine && ghosts.leader.name !== ghosts.challenge?.name) opts.push({ key: 'leader', label: `Leader ${ghosts.leader.name} · ${ghosts.leader.score} m` });
-  if (opts.length === 0) return null;
-  opts.push({ key: 'off', label: 'No ghost' });
-  return (
-    <section className="w-full max-w-xl" data-testid="race" aria-label="Race a ghost">
-      <div className="flex items-baseline justify-between"><h2 className="display text-2xl">Race a ghost</h2><span className="label">See-through replay of a real run</span></div>
-      <ul className="mt-2 flex flex-wrap gap-2">
-        {opts.map((o) => (
-          <li key={o.key}><button type="button" aria-pressed={value === o.key} onClick={() => onChoose(o.key)} data-race={o.key}
-            className={`label border px-3 py-2 ${value === o.key ? 'border-white bg-white/10 text-white' : 'border-white/25 text-bone hover:border-white/60'}`}>{o.label}</button></li>
-        ))}
-      </ul>
-      <p className="mt-2 text-xs text-bone-mute">Everyone runs the same stage today, so a ghost shows exactly where it jumped. A flag marks where its run ended: get past it to beat it.</p>
-    </section>
-  );
-}
-
-function ChallengeBanner({ state, ghost }: { state: 'none' | 'loading' | 'ready' | 'gone'; ghost: GhostData | null | undefined }) {
-  if (state === 'none') return null;
-  return (
-    <div className="max-w-xl border border-[#7fd8ff]/40 bg-[#7fd8ff]/[0.06] p-4" data-testid="challenge" role="status">
-      {state === 'loading' && <p className="text-sm text-bone-dim">Opening your friend&apos;s challenge…</p>}
-      {state === 'ready' && ghost && (<><p className="label text-[#7fd8ff]">Challenge</p><p className="display mt-1 text-2xl">{ghost.mine ? 'This is your own run' : `${ghost.name} challenges you`}</p>
-        <p className="mt-1 text-sm text-bone-dim">{ghost.score} m as {memberName(ghost.member)} on today&apos;s stage. Their ghost runs with you: pass the flag to win.</p></>)}
-      {state === 'gone' && (<><p className="label text-bone-mute">Challenge</p><p className="mt-1 text-sm text-bone-dim">That challenge has ended. Challenges last for one day, because the stage changes at midnight. Run today&apos;s stage and send your own.</p></>)}
-    </div>
-  );
-}
-
 const CAUSE: Record<string, string> = { hit: 'Hit the gear', wall: 'Ran into a wall', fall: 'Fell in a gap' };
 
 type Phase = 'pick' | 'ready' | 'play' | 'over';
@@ -514,31 +457,6 @@ export default function Play() {
   }, []);
   useEffect(() => { void loadBoard(); }, [loadBoard]);
 
-  // Ghosts: today's leader and your own best, plus a friend's run when you came from a challenge link (?c=<run id>).
-  // A ghost is a bonus: when it cannot be loaded the game is simply played without one.
-  const [search] = useSearchParams();
-  const challengeId = useMemo(() => { const c = search.get('c'); return isRunId(c) ? c : null; }, [search]);
-  const [ghosts, setGhosts] = useState<{ leader?: GhostData | null; mine?: GhostData | null; challenge?: GhostData | null }>({});
-  const [challengeState, setChallengeState] = useState<'none' | 'loading' | 'ready' | 'gone'>(challengeId ? 'loading' : 'none');
-  const [race, setRace] = useState<RaceKey | null>(null);                    // null: the default for what is available
-  const [raced, setRaced] = useState<GhostData | null>(null);                // the ghost in the run on screen, for the HUD and the end screen
-  const rec = useRef(createRecorder());
-  const dayKey = board?.day;
-  const loadGhosts = useCallback(() => {
-    const safe = (f: () => Promise<GhostData | null>) => Promise.resolve().then(f).then((v) => (v && isRecording(v.samples) ? v : null)).catch(() => null);
-    return Promise.all([safe(() => getGameGhost('leader')), safe(() => getGameGhost('mine'))]).then(([leader, mine]) => setGhosts((g) => ({ ...g, leader, mine })));
-  }, []);
-  useEffect(() => { if (dayKey) void loadGhosts(); }, [dayKey, loadGhosts]);
-  useEffect(() => {
-    if (!dayKey || !challengeId) return;
-    let alive = true;
-    Promise.resolve().then(() => getGameChallenge(challengeId)).then((v) => (v && isRecording(v.samples) ? v : null)).catch(() => null)
-      .then((v) => { if (!alive) return; setGhosts((g) => ({ ...g, challenge: v })); setChallengeState(v ? 'ready' : 'gone'); });
-    return () => { alive = false; };
-  }, [dayKey, challengeId]);
-  const raceKey: RaceKey = race && (race === 'off' || ghosts[race]) ? race : defaultRace(ghosts);
-  const chosenGhost = raceKey === 'off' ? null : ghosts[raceKey] ?? null;
-  const [runId, setRunId] = useState<string | null>(null);
   useEffect(() => { if (auth.gameBest && auth.gameBest > best) setBest(auth.gameBest); }, [auth.gameBest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The stage is drawn at the screen's real resolution (a whole multiple of the 300x220 world), so painted art stays sharp
@@ -581,9 +499,7 @@ export default function Play() {
     runStats.current = emptyRun(); announced.current = new Set(); combo.current = { n: 0, t: -9 };
     unlock(); startLoop(() => 1 + Math.min(0.35, (speedFor(game.current.time) - 150) / 500));
     resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('play');
-    rec.current = createRecorder(); setRunId(null); setRaced(chosenGhost);
-    if (chosenGhost) scene.current.ghost = { data: chosenGhost, end: ghostEnd(chosenGhost.samples), passed: false };
-  }, [board, member.id, auth, chosenGhost]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [board, member.id, auth]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (m: Member) => { if (!board) return; setMember(m); game.current = createDailyGame(board.day); resetScene(); setScore(0); setHud({ picks: 0, shield: false, magnet: 0, slow: 0 }); setPhase('ready'); };
 
   // Start loading the painted layers as soon as the page opens, and keep the idle stage fresh until they arrive.
@@ -602,8 +518,7 @@ export default function Play() {
     const tick = (now: number) => {
       const g = game.current, s = scene.current;
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      step(g, dt); record(rec.current, g);
-      if (s.ghost && !s.ghost.passed && g.dist > s.ghost.end.dist) { s.ghost.passed = true; s.pops.push({ x: PLAYER_X + 24, y: Math.max(16, g.y - g.cam - 78), text: `Passed ${s.ghost.data.name}!`, life: 0 }); sfx('goal'); navigator.vibrate?.(15); }
+      step(g, dt);
       // Dust: a puff on every landing and a trail while running.
       if (g.onGround && !s.wasOnGround) { dust(s.fx, PLAYER_X - 4, g.y, 7); sfx('land'); }
       s.wasOnGround = g.onGround;
@@ -653,9 +568,8 @@ export default function Play() {
         if (runP.current && g.score > 0) {
           setRank({ status: 'posting' });
           const secs = Math.max(0.1, Math.floor(g.time * 100) / 100);
-          const ghostData = g.score > (board?.mine?.score ?? 0) ? rec.current.data : undefined;     // only a run that is now the best needs a recording
-          runP.current.then((id) => { setRunId(id); return submitGameScore(id, g.score, g.picks, secs, ghostData); })
-            .then((b) => { setBoard(b); setRank({ status: 'ranked', rank: b.mine?.rank }); void loadGhosts(); })
+          runP.current.then((id) => submitGameScore(id, g.score, g.picks, secs))
+            .then((b) => { setBoard(b); setRank({ status: 'ranked', rank: b.mine?.rank }); })
             .catch((e: unknown) => { setRank({ status: 'unranked' }); if (String((e as Error)?.message ?? e).includes('WRONG_DAY')) void loadBoard(); });
         }
         if (g.score > best) { setBest(g.score); Promise.resolve().then(() => auth.saveGameBest(g.score)).catch(() => undefined); }
@@ -718,10 +632,9 @@ export default function Play() {
     day, score, memberId: member.id, memberName: member.name, picks: hud.picks, rank: rank.rank, runners: board?.total,
     goalsDone: doneCount(progress, goals), goalsTotal: goals.length, streak, cause: game.current.cause ?? 'hit',
   };
-  const link = rank.status === 'ranked' && runId ? playUrl(runId) : playUrl();      // a ranked run's link carries the run, so friends can race it
   const runCard: CardSource = {
-    eyebrow: 'Stage Hop', title: 'Share this run', text: runShareText(facts, link !== playUrl()), url: link, fileName: runFileName(facts),
-    alt: `Run card: ${runShareText(facts, link !== playUrl())}`, render: () => renderRunPng(facts, playUrl()),
+    eyebrow: 'Stage Hop', title: 'Share this run', text: runShareText(facts), url: playUrl(), fileName: runFileName(facts),
+    alt: `Run card: ${runShareText(facts)}`, render: () => renderRunPng(facts, playUrl()),
   };
 
   return (
@@ -756,7 +669,7 @@ export default function Play() {
               </li>
             ))}
           </ul>
-          <div className="mt-8 flex flex-col gap-8"><ChallengeBanner state={challengeState} ghost={ghosts.challenge} /><RaceChips ghosts={ghosts} value={raceKey} onChoose={setRace} /><Goals goals={goals} progress={progress} streak={streak} /><Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} /><Board board={board} limit={10} /></div></>}
+          <div className="mt-8 flex flex-col gap-8"><Goals goals={goals} progress={progress} streak={streak} /><Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} /><Board board={board} limit={10} /></div></>}
         </div>
       ) : (
         <div className="mt-4 flex flex-col items-center gap-4" data-testid="stage">
@@ -766,7 +679,6 @@ export default function Play() {
             <div className="pointer-events-none absolute left-3 top-3 flex items-baseline gap-2" style={{ textShadow: '0 2px 0 rgba(20,10,20,0.75), 0 0 10px rgba(20,10,20,0.5)' }} aria-live="polite">
               <span className="display text-4xl sm:text-5xl" data-testid="score">{score}</span><span className="label">m</span>
             </div>
-            {phase === 'play' && raced && <p className="pointer-events-none absolute left-3 top-[3.4rem] label text-[#bfe8ff] sm:top-[4rem]" style={{ textShadow: '0 1px 0 #000, 0 0 6px #000' }} data-testid="vs">vs {raced.name} · {raced.score} m</p>}
             {phase !== 'over' && <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={toggleSound} aria-pressed={!muted} data-testid="sound"
               className="label absolute left-1/2 top-3 -translate-x-1/2 border border-white/20 bg-black/50 px-2 py-1 text-bone hover:text-white">Sound {muted ? 'off' : 'on'}</button>}
             {phase !== 'ready' && (
@@ -794,7 +706,6 @@ export default function Play() {
                   <p className="label text-blood-bright" data-testid="cause">{CAUSE[game.current.cause ?? 'hit']}</p>
                   <p className="display mt-1 text-5xl sm:text-6xl">{score}<span className="label ml-2">m</span></p>
                   <p className="label mt-1" data-testid="best-line">{score > 0 && score >= best ? 'New best!' : `${best - score} m short of your best (${best})`}</p>
-                  {raced && <p className="label mt-1 text-[#7fd8ff]" data-testid="ghost-result">{score > raced.score ? `Beat ${raced.name} by ${score - raced.score} m` : score === raced.score ? `Tied with ${raced.name}` : `${raced.score - score} m behind ${raced.name}`}</p>}
                   {nearTarget && <p className="label mt-1 text-white" data-testid="next-rank">{nearTarget.gap} m to pass #{nearTarget.rank}</p>}
                   <p className="label mt-1 text-[#ffd23f]">{hud.picks} {hud.picks === 1 ? 'pick' : 'picks'}</p>
                   {rank.status === 'posting' && <p className="label mt-1" data-testid="rank">Posting to today&apos;s board…</p>}
@@ -809,8 +720,6 @@ export default function Play() {
               </div>
             )}
           </div>
-          {board && (phase === 'ready' || phase === 'over') && <ChallengeBanner state={challengeState} ghost={ghosts.challenge} />}
-          {board && (phase === 'ready' || phase === 'over') && <RaceChips ghosts={ghosts} value={raceKey} onChoose={setRace} />}
           {board && (phase === 'ready' || phase === 'over') && <Goals goals={goals} progress={progress} streak={streak} />}
           {board && (phase === 'ready' || phase === 'over') && <Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} />}
           {board && (phase === 'ready' || phase === 'over') && <Board board={board} limit={5} />}

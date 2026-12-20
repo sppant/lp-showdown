@@ -12,12 +12,12 @@ export interface RunFacts {
 }
 
 /** Where a shared run sends people: the game page of the site. */
-export const playUrl = (challengeRun?: string) => `${siteUrl()}play${challengeRun ? `?c=${challengeRun}` : ''}`;
+export const playUrl = () => `${siteUrl()}play`;
 
 /** The post text. The link is added separately. */
-export function runShareText(f: RunFacts, challenge = false): string {
+export function runShareText(f: RunFacts): string {
   const rank = f.rank ? ` (#${f.rank} on today's board)` : '';
-  return `I ran ${f.score} m as ${f.memberName} in today's LP Showdown Stage Hop${rank}. ${challenge ? 'Race my ghost on the same stage:' : 'Same stage for everyone: can you beat it?'}`;
+  return `I ran ${f.score} m as ${f.memberName} in today's LP Showdown Stage Hop${rank}. Same stage for everyone: can you beat it?`;
 }
 export const runFileName = (f: RunFacts) => `lp-showdown-stage-hop-${f.day}.png`;
 

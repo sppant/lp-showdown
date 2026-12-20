@@ -6,7 +6,7 @@ import type { GameBoard } from '@/lib/types';
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.value }));
-const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), getGameGhost: vi.fn().mockResolvedValue(null), getGameChallenge: vi.fn().mockResolvedValue(null), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
+const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/lib/shareRun', async (orig) => ({ ...(await orig<typeof import('@/lib/shareRun')>()), renderRunPng: vi.fn().mockResolvedValue(new Blob(['x'], { type: 'image/png' })) }));
 
@@ -23,7 +23,7 @@ const board = (over: Partial<GameBoard> = {}): GameBoard => ({
 
 beforeEach(() => {
   auth.value = { gameBest: null, saveGameBest: vi.fn().mockResolvedValue(undefined), ensureSession: vi.fn().mockResolvedValue(undefined) };
-  api.getGameBoard.mockReset().mockResolvedValue(board()); api.getGameGhost.mockReset().mockResolvedValue(null); api.getGameChallenge.mockReset().mockResolvedValue(null);
+  api.getGameBoard.mockReset().mockResolvedValue(board());
   api.startGameRun.mockReset().mockResolvedValue('run-1');
   api.submitGameScore.mockReset().mockImplementation(async (_r: string, score: number) => board({ mine: { rank: 4, name: 'LoudRiff12', member: 'mike', score }, total: 4 }));
 });
@@ -179,89 +179,14 @@ describe('Stage Hop daily run', () => {
     expect(screen.getByTestId('share-x')).toBeInTheDocument();
   }, 15000);
 
-  const ghost = (name: string, score: number, secs = 10, mine = false) => {
-    const samples: number[] = [];
-    for (let i = 0; i <= secs * 10; i++) samples.push(Math.round(150 * (i / 10) + 2.25 * (i / 10) ** 2), 154, 0);
-    return { name, member: 'emily', score, samples, mine };
-  };
-  const ID = '3f2c1a9e-5b7d-4c1e-9a3f-0123456789ab';
-
-  it('offers the leader\'s ghost, then your own best once you have one, and lets you switch it off', async () => {
-    api.getGameGhost.mockImplementation(async (w: string) => (w === 'leader' ? ghost('NeonEcho01', 612) : null));
+  it('opens for a returning player (saved streak, goals and picks) while today\'s board is still loading, and then shows their streak', async () => {
+    auth.value = { ...auth.value, gameSaved: { progress: { day: '2026-12-19', best: 50, picks: 3, perfects: 0, closes: 0, bounces: 0, powers: 0, runs: 2 }, streak: { last: '2026-12-19', n: 3 }, picks: 80, trail: 'gold' } };
+    let done: (b: GameBoard) => void = () => undefined;
+    api.getGameBoard.mockReturnValue(new Promise<GameBoard>((r) => { done = r; }));
     renderIt();
-    const user = userEvent.setup();
-    const r = await screen.findByTestId('race');
-    expect(within(r).getByRole('button', { name: /Leader NeonEcho01 · 612 m/ })).toHaveAttribute('aria-pressed', 'true');      // the default with no best yet
-    await user.click(within(r).getByRole('button', { name: /no ghost/i }));
-    expect(within(r).getByRole('button', { name: /no ghost/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/loading today's stage/i)).toBeInTheDocument();           // the first paint: no day yet, saved data present
+    done(board());
+    expect(await screen.findByTestId('streak')).toHaveTextContent('3-day streak');
+    expect(screen.getByTestId('lifetime-picks')).toHaveTextContent('80 picks');
   });
-
-  it('shows no ghost section at all when there is none yet', async () => {
-    renderIt();
-    await screen.findByTestId('game-board');
-    expect(screen.queryByTestId('race')).not.toBeInTheDocument();
-  });
-
-  it('races the ghost: shows who you run against, the result against it at the end, and sends your recording when you beat your best', async () => {
-    api.getGameGhost.mockImplementation(async (w: string) => (w === 'leader' ? ghost('NeonEcho01', 612) : null));
-    renderIt();
-    const user = userEvent.setup();
-    await screen.findByTestId('race');
-    await user.click(screen.getByRole('button', { name: 'Play as Mike' }));
-    await user.keyboard(' ');
-    expect(await screen.findByTestId('vs')).toHaveTextContent('vs NeonEcho01 · 612 m');
-    await screen.findByTestId('game-over', {}, { timeout: 9000 });
-    expect(screen.getByTestId('ghost-result')).toHaveTextContent(/m behind NeonEcho01/);
-    await waitFor(() => expect(api.submitGameScore).toHaveBeenCalled());
-    const rec = api.submitGameScore.mock.calls[0][4] as number[];
-    expect(Array.isArray(rec) && rec.length >= 6 && rec.length % 3 === 0).toBe(true);
-    expect(api.getGameGhost).toHaveBeenCalledWith('mine');            // reloaded after the run
-  }, 15000);
-
-  it('does not send a recording for a run that is not your best of the day', async () => {
-    api.getGameBoard.mockResolvedValue(board({ mine: { rank: 1, name: 'LoudRiff12', member: 'mike', score: 99999 } }));
-    renderIt();
-    const user = userEvent.setup();
-    await screen.findByTestId('game-board');
-    await user.click(screen.getByRole('button', { name: 'Play as Mike' }));
-    await user.keyboard(' ');
-    await screen.findByTestId('game-over', {}, { timeout: 9000 });
-    await waitFor(() => expect(api.submitGameScore).toHaveBeenCalled());
-    expect(api.submitGameScore.mock.calls[0][4]).toBeUndefined();
-  }, 15000);
-
-  it('opens a friend\'s challenge from the link, makes it the ghost to race, and runs without it when the link is old', async () => {
-    api.getGameChallenge.mockResolvedValue(ghost('CrimsonPick07', 540));
-    const { unmount } = renderIt(`/play?c=${ID}`);
-    const c = await screen.findByTestId('challenge');
-    expect(await within(c).findByText(/CrimsonPick07 challenges you/)).toBeInTheDocument();
-    expect(api.getGameChallenge).toHaveBeenCalledWith(ID);
-    expect(await screen.findByRole('button', { name: /CrimsonPick07 · 540 m/ })).toHaveAttribute('aria-pressed', 'true');
-    unmount();
-    api.getGameChallenge.mockResolvedValue(null);
-    renderIt(`/play?c=${ID}`);
-    expect(await screen.findByText(/that challenge has ended/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Play as Mike' })).toBeInTheDocument();      // still playable
-  });
-
-  it('ignores a challenge parameter that is not a run id, and asks the server for nothing', async () => {
-    renderIt('/play?c=../../etc/passwd');
-    await screen.findByTestId('game-board');
-    expect(screen.queryByTestId('challenge')).not.toBeInTheDocument();
-    expect(api.getGameChallenge).not.toHaveBeenCalled();
-  });
-
-  it('puts the run in the share link once it is ranked, so a friend can race it', async () => {
-    renderIt();
-    const user = userEvent.setup();
-    await screen.findByTestId('game-board');
-    await user.click(screen.getByRole('button', { name: 'Play as Mike' }));
-    await user.keyboard(' ');
-    await screen.findByTestId('game-over', {}, { timeout: 9000 });
-    await screen.findByText(/you are #4 today/i);
-    await user.click(screen.getByTestId('share-run'));
-    const t = await screen.findByTestId('share-text');
-    expect(t).toHaveTextContent(/race my ghost/i);
-    expect(t).toHaveTextContent(/\/play\?c=run-1/);
-  }, 15000);
 });

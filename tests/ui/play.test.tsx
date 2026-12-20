@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.value }));
 
-const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), getGameGhost: vi.fn().mockResolvedValue(null), getGameChallenge: vi.fn().mockResolvedValue(null), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
+const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 
 import Play from '@/pages/Play';

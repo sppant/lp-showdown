@@ -49,6 +49,12 @@ describe('streak', () => {
     expect(dayBefore('2026-03-01')).toBe('2026-02-28');
     expect(dayBefore('2027-01-01')).toBe('2026-12-31');
   });
+  it('never throws for a missing or odd day (the page asks before today\'s board has loaded), and shows no streak then', () => {
+    for (const bad of ['', 'x', '2026-12', '2026-13-45x', 'undefined']) expect(() => dayBefore(bad)).not.toThrow();
+    expect(dayBefore('')).toBe('');
+    expect(streakNow({ last: '2026-12-19', n: 5 }, '')).toBe(0);
+    expect(bumpStreak({ last: '2026-12-19', n: 5 }, '')).toEqual({ last: '', n: 1 });
+  });
   it('grows by one on the next day, stays the same within a day, and starts again after a missed day', () => {
     const a = bumpStreak(null, '2026-12-17');
     expect(a).toEqual({ last: '2026-12-17', n: 1 });

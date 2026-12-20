@@ -64,6 +64,7 @@ export function addRun(p: Progress, r: RunStats, runs = 1): Progress {
 
 /** The day before a day key such as 2026-12-19 (calendar arithmetic in UTC, so it never depends on the device's time zone). */
 export function dayBefore(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';          // before today's board has loaded the day is '': no day, no streak, and no crash
   const [y, m, d] = day.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
