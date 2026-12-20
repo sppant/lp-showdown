@@ -8,18 +8,21 @@ export const FLIP_T = 0.4;
 export const TUMBLE_T = 0.9;
 
 export interface Tumble { x: number; y: number; vx: number; vy: number; rot: number; spin: number; t: number }
-export interface Anim { takeoff: number; land: number; flip: number; air: number; tumble: Tumble | null }
+export interface Anim { takeoff: number; land: number; flip: number; air: number; duck: number; tumble: Tumble | null }
 export interface Xform { sx: number; sy: number; lean: number; flip: number }
 
-export const newAnim = (): Anim => ({ takeoff: 0, land: 0, flip: 0, air: 0, tumble: null });
+export const newAnim = (): Anim => ({ takeoff: 0, land: 0, flip: 0, air: 0, duck: 0, tumble: null });
 
 /** One full run cycle (all the painted frames) covers this much distance. The old pace played it 4 to 8 times a second, which blurs into a flicker. */
 export const STRIDE = 84;
 export const AIR_BLEND_T = 0.07;
+/** How long the change between running and the slide takes (drawing only: the crouch itself is instant). */
+export const DUCK_BLEND_T = 0.07;
 /** Which run frame to show after covering `dist`, steady and tied to the ground so the feet keep up with the stage. */
 export const runFrame = (dist: number, frames: number) => Math.floor((((dist / STRIDE) % 1) + 1) % 1 * frames) % frames;
 
-export function tickAnim(a: Anim, dt: number, onGround?: boolean) {
+export function tickAnim(a: Anim, dt: number, onGround?: boolean, crouch = false) {
+  a.duck = Math.max(0, Math.min(1, a.duck + (crouch ? dt : -dt) / DUCK_BLEND_T));
   if (onGround !== undefined) a.air = Math.max(0, Math.min(1, a.air + (onGround ? -dt : dt) / AIR_BLEND_T));
   a.takeoff = Math.max(0, a.takeoff - dt); a.land = Math.max(0, a.land - dt); a.flip = Math.max(0, a.flip - dt);
   const t = a.tumble;

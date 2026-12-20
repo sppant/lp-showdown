@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AllTimeBoard, GameBoard } from '@/lib/types';
 
@@ -263,4 +263,27 @@ describe('Stage Hop daily run', () => {
       } finally { spy.mockRestore(); cleanup(); }
     }
   }, 20000);
+
+  describe('duck', () => {
+    it('tells you about it before the run, and shows a hold-to-duck button while you run (not before)', async () => {
+      renderIt(); const user = userEvent.setup();
+      await screen.findByTestId('game-board'); await user.click(screen.getByRole('button', { name: 'Play as Mike' }));
+      expect(screen.getByTestId('duck-hint')).toHaveTextContent(/↓ or S to duck/i);
+      expect(screen.queryByTestId('duck')).not.toBeInTheDocument();
+      await user.keyboard(' ');
+      expect(await screen.findByTestId('duck')).toHaveAccessibleName(/duck/i);
+      expect(screen.queryByTestId('duck-hint')).not.toBeInTheDocument();
+    });
+    it('the keys and the button do not start, jump or break the run; the page still ends the run normally', async () => {
+      renderIt(); const user = userEvent.setup();
+      await screen.findByTestId('game-board'); await user.click(screen.getByRole('button', { name: 'Play as Dave' }));
+      await user.keyboard(' ');
+      const btn = await screen.findByTestId('duck');
+      fireEvent.pointerDown(btn, { pointerId: 7 }); fireEvent.pointerUp(btn, { pointerId: 7 });
+      await user.keyboard('{ArrowDown>}'); await user.keyboard('{/ArrowDown}'); await user.keyboard('s');
+      await screen.findByTestId('game-over', {}, { timeout: 9000 });
+      expect(screen.queryByTestId('duck')).not.toBeInTheDocument();
+      await waitFor(() => expect(api.submitGameScore).toHaveBeenCalledTimes(1));
+    }, 15000);
+  });
 });

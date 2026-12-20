@@ -3,7 +3,7 @@ import { useAuth } from '@/lib/auth';
 import { getGameAlltime, getGameBoard, startGameRun, submitGameScore } from '@/lib/api';
 import type { AllTimeBoard, GameBoard } from '@/lib/types';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
-import { SHEETS, drawDeckBlock, drawObstacleArt, drawRunner, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
+import { SHEETS, drawDeckBlock, drawObstacleArt, drawRunner, drawSheetFrame, drawSlide, drawStage, sheetImage, stageReady } from '@/lib/sheets';
 import { newAnim, poseXform, runFrame, startTumble, tickAnim, tumbleAlpha, tumbling, FLIP_T, LAND_T, TAKEOFF_T, type Anim } from '@/lib/pose';
 import { setPixelScale, snap } from '@/lib/snap';
 import { drawBeams, drawFootGlow, drawMotes, drawVignette } from '@/lib/ambience';
@@ -13,7 +13,7 @@ import { newUnlocks, nextTrail, trailFor, TRAILS, isUnlocked } from '@/lib/trail
 import { playUrl, renderRunPng, runFileName, runShareText, type RunFacts } from '@/lib/shareRun';
 import { isMuted, setMuted, sfx, startLoop, stopLoop, unlock } from '@/lib/audio';
 import { addRun, bumpStreak, doneCount, emptyRun, goalsFor, isDone, newlyDone, nextTarget, progressFor, streakNow, valueOf, type Goal, type Progress, type RunStats, type Saved } from '@/lib/goals';
-import { CLOSE_BONUS, PERFECT_BONUS, GROUND, H, MEMBERS, PLAYER_X, W, createDailyGame, createGame, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Pad, type Debris, type Pickup, type Platform } from '@/lib/game';
+import { CLOSE_BONUS, PERFECT_BONUS, GROUND, H, HIGH_CLEAR, MEMBERS, PLAYER_X, W, createDailyGame, createGame, duck, floorAt, jump, release, speedFor, step, type Game, type Member, type Obstacle, type Pad, type Debris, type Pickup, type Platform } from '@/lib/game';
 
 const PX = 2;   // one sprite pixel is 2 world units
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
@@ -32,6 +32,65 @@ function Sprite({ member, size = 3 }: { member: Member; size?: number }) {
     if (sheet && !sheetImage(sheet)) { const t = window.setInterval(() => { if (sheetImage(sheet)) { window.clearInterval(t); paint(); } }, 120); return () => window.clearInterval(t); }
   }, [member, size, sheet, k]);
   return <canvas ref={ref} width={cssW * k} height={cssH * k} aria-hidden style={{ width: cssW, height: cssH, imageRendering: sheet ? 'auto' : 'pixelated' }} />;
+}
+
+/**
+ * Hazards that hang from the rig above: a chain (or two) from out of view, and a body whose underside is HIGH_CLEAR above the deck.
+ * Drawn in the same dark steel and red as the gear, with a soft light on the deck under the lamp so you can see where to slide.
+ */
+function drawHanging(ctx: CanvasRenderingContext2D, o: Obstacle, viewTop: number, t: number) {
+  const x = snap(o.x), w = o.w, bottom = o.base - HIGH_CLEAR, y = bottom - o.h;
+  const chain = (cx: number) => {
+    ctx.strokeStyle = '#121216'; ctx.lineWidth = 2.6; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(cx, viewTop); ctx.lineTo(cx, y + 2); ctx.stroke();
+    ctx.strokeStyle = '#8a8a96'; ctx.lineWidth = 1.2; ctx.setLineDash([2.2, 2.4]); ctx.beginPath(); ctx.moveTo(cx - 0.4, viewTop); ctx.lineTo(cx - 0.4, y + 2); ctx.stroke(); ctx.setLineDash([]);
+  };
+  const led = Math.floor(t * 3) % 2 === 0 ? '#ff4a3d' : '#a01c1c';
+  const steel = (ax: number, ay: number, aw: number, ah: number) => {
+    const gr = ctx.createLinearGradient(0, ay, 0, ay + ah); gr.addColorStop(0, '#5b5b66'); gr.addColorStop(0.45, '#3a3a42'); gr.addColorStop(1, '#1c1c21');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(ax, ay, aw, ah, 2.5); ctx.fill();
+    ctx.strokeStyle = 'rgba(8,6,8,0.9)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(233,230,223,0.28)'; ctx.fillRect(ax + 2, ay + 1, aw - 4, 1);
+  };
+  if (o.kind === 'speaker') { chain(x + 5); chain(x + w - 5); } else if (o.kind === 'beam') { chain(x + 5); chain(x + w - 5); } else chain(x + w / 2);
+  ctx.save();
+  const px = x + w / 2; ctx.translate(px, y); ctx.rotate(Math.sin(t * 2.3) * 0.022); ctx.translate(-px, -y);       // a slow, small sway on its chain
+  ctx.shadowColor = 'rgba(40,16,16,0.55)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+  if (o.kind === 'speaker') {
+    steel(x, y, w, o.h);
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#d62828'; ctx.fillRect(x + 2, y + 2, w - 4, 2.5); ctx.fillStyle = 'rgba(255,150,130,0.7)'; ctx.fillRect(x + 4, y + 2, w - 12, 0.8);
+    const cx = x + w / 2, cy = y + o.h * 0.58, r = Math.min(w, o.h) * 0.36;
+    const cone = ctx.createRadialGradient(cx - 1.5, cy - 1.5, 0.5, cx, cy, r); cone.addColorStop(0, '#46464f'); cone.addColorStop(0.5, '#1a1a1e'); cone.addColorStop(1, '#0a0a0c');
+    ctx.fillStyle = cone; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#6a6a76'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#3c3c45'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.28, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = led; ctx.fillRect(x + w - 6, y + o.h - 5, 2, 2);
+  } else if (o.kind === 'beam') {
+    steel(x, y, w, o.h);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(8,6,8,0.85)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let zx = x + 4, up = true; zx < x + w - 4; zx += 6, up = !up) { ctx.moveTo(zx, up ? y + o.h - 2 : y + 2); ctx.lineTo(zx + 6, up ? y + 2 : y + o.h - 2); }
+    ctx.stroke();
+    ctx.fillStyle = '#d62828'; ctx.fillRect(x, y, 3, o.h); ctx.fillRect(x + w - 3, y, 3, o.h);
+    ctx.fillStyle = '#ffe2a8'; for (const lx of [x + w * 0.3, x + w * 0.5, x + w * 0.7]) { ctx.beginPath(); ctx.arc(lx, bottom + 0.8, 1.4, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    // a stage lamp on a yoke, with a cone of light falling on the deck below it
+    const hx = x + 3, hw = w - 6;
+    ctx.strokeStyle = '#2c2c33'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(hx - 1, y + 9); ctx.lineTo(hx - 1, y + 2); ctx.lineTo(hx + hw + 1, y + 2); ctx.lineTo(hx + hw + 1, y + 9); ctx.stroke();
+    const body = ctx.createLinearGradient(0, y, 0, bottom); body.addColorStop(0, '#4a4a54'); body.addColorStop(1, '#1b1b20');
+    ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(hx + hw * 0.18, y + 4); ctx.lineTo(hx + hw * 0.82, y + 4); ctx.lineTo(hx + hw, bottom - 2); ctx.lineTo(hx, bottom - 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(8,6,8,0.9)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#d62828'; ctx.fillRect(hx + 1, y + o.h * 0.5, hw - 2, 3);
+    const lens = ctx.createRadialGradient(px, bottom, 0.5, px, bottom, hw * 0.55); lens.addColorStop(0, '#fff6da'); lens.addColorStop(0.6, '#ffb878'); lens.addColorStop(1, '#ff6a5d');
+    ctx.fillStyle = lens; ctx.beginPath(); ctx.ellipse(px, bottom - 0.5, hw * 0.5, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+  if (o.kind === 'lamp') {
+    const cone = ctx.createLinearGradient(0, bottom, 0, o.base); cone.addColorStop(0, 'rgba(255,226,170,0.34)'); cone.addColorStop(1, 'rgba(255,150,110,0.05)');
+    ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(x + 4, bottom); ctx.lineTo(x + w - 4, bottom); ctx.lineTo(x + w + 7, o.base); ctx.lineTo(x - 7, o.base); ctx.closePath(); ctx.fill();
+  }
 }
 
 function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, t: number) {
@@ -272,8 +331,16 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
   for (const d of g.debris) drawDebris(ctx, d);
   for (const b of g.pads) drawPad(ctx, b);
   for (const o of g.obstacles) if (o.x < W + 10) {
-    ctx.fillStyle = 'rgba(24,8,6,0.34)'; ctx.beginPath(); ctx.ellipse(o.x + o.w / 2, o.base + 1, o.w * 0.58, 2.6, 0, 0, Math.PI * 2); ctx.fill();   // the gear sits on the deck
-    drawObstacle(ctx, o, g.time);
+    ctx.fillStyle = o.high ? 'rgba(24,8,6,0.2)' : 'rgba(24,8,6,0.34)'; ctx.beginPath(); ctx.ellipse(o.x + o.w / 2, o.base + 1, o.w * 0.58, 2.6, 0, 0, Math.PI * 2); ctx.fill();   // the gear sits on the deck; a hanging hazard only throws a shadow
+    if (o.high) {
+      drawHanging(ctx, o, g.cam - top - 14, g.time);
+      const d = o.x + o.w / 2 - PLAYER_X;                       // two small arrows on the deck under it, while it is coming: slide here
+      if (d > -8 && d < 150 && !g.over) {
+        const a = 0.3 + 0.25 * Math.sin(g.time * 11), cx = o.x + o.w / 2; ctx.strokeStyle = `rgba(255,235,205,${a})`; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+        for (const dy of [-13, -7]) { ctx.beginPath(); ctx.moveTo(cx - 4, o.base + dy - 2); ctx.lineTo(cx, o.base + dy + 1.5); ctx.lineTo(cx + 4, o.base + dy - 2); ctx.stroke(); }
+        ctx.lineCap = 'butt';
+      }
+    } else drawObstacle(ctx, o, g.time);
   }
   for (const k of g.pickups) drawPickup(ctx, k, g.time);
 
@@ -293,7 +360,10 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
     }
     const sheet = SHEETS[m.id];
     const xf = poseXform(s.anim, { onGround: g.onGround, vy: g.vy, speed01: (speedFor(g.time) - 150) / 300, idleT: g.time === 0 ? clock : null });
-    const painted = sheet && drawRunner(ctx, sheet, s.anim.air >= 1 ? sheet.jumpFrame : runFrame(g.dist, sheet.runFrames), PLAYER_X, g.y + 1, sheet.heightUnits, xf, 1, s.anim.air > 0 && s.anim.air < 1 ? { frame: sheet.jumpFrame, w: s.anim.air } : undefined);
+    const sliding = s.anim.duck >= 1;
+    const painted = sheet && (sliding ? drawSlide(ctx, sheet, m.id, PLAYER_X, g.y, 1)
+      : drawRunner(ctx, sheet, s.anim.air >= 1 ? sheet.jumpFrame : runFrame(g.dist, sheet.runFrames), PLAYER_X, g.y + 1, sheet.heightUnits, xf, 1, s.anim.air > 0 && s.anim.air < 1 ? { frame: sheet.jumpFrame, w: s.anim.air } : undefined));
+    if (painted && s.anim.duck > 0 && !sliding && sheet) drawSlide(ctx, sheet, m.id, PLAYER_X, g.y, s.anim.duck);       // the change between running and sliding is a quick cross-fade
     if (!painted) {
       const pose: Pose = !g.onGround ? 'jump' : RUN_CYCLE[Math.floor(g.dist / 9) % RUN_CYCLE.length];
       drawSide(ctx, m, snap(PLAYER_X - (SPRITE_W * PX) / 2), snap(g.y - SPRITE_H * PX), PX, pose);
@@ -493,6 +563,8 @@ export default function Play() {
   const game = useRef<Game>(createGame());
   const scene = useRef<Scene>(freshScene());
   const overAt = useRef(0);
+  const duckHeld = useRef(false);                              // duck is held (a key or the button), so a run that starts while it is held starts ducked
+  const duckPtr = useRef<number | null>(null);                 // the finger on the duck button, so lifting it does not also let go of a jump
   const alltimeLoaded = useRef(false);        // once the all-time board has been opened, keep it fresh after each ranked run
   // Daily goals, streak and the sound switch live in the fan's account. savedRef always holds the latest, for the game loop.
   const [saved, setSaved] = useState<Saved | null>(auth.gameSaved ?? null);
@@ -561,7 +633,7 @@ export default function Play() {
     // A daily run is the same stage for everyone today. The server is told when it starts, so it can check the score when it ends.
     if (!board) return;
     runP.current = null; setRank({ status: 'none' });
-    game.current = createDailyGame(board.day);
+    game.current = createDailyGame(board.day); duck(game.current, duckHeld.current);
     const day = board.day;
     runP.current = Promise.resolve().then(() => auth.ensureSession?.()).then(() => startGameRun(member.id, day));
     runP.current.catch(() => undefined);
@@ -588,12 +660,12 @@ export default function Play() {
     const tick = (now: number) => {
       const g = game.current, s = scene.current;
       const dt = last < 0 ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;      // the first frame takes no step; time never runs backwards
-      step(g, dt); tickAnim(s.anim, dt, g.onGround);
+      step(g, dt); tickAnim(s.anim, dt, g.onGround, g.crouch);
       // Dust: a puff on every landing and a trail while running.
       if (g.onGround && !s.wasOnGround) { dust(s.fx, PLAYER_X - 4, g.y, 7); sfx('land'); s.anim.land = LAND_T; s.anim.flip = 0; }
       s.wasOnGround = g.onGround;
       const tr = trailRef.current; if (tr.colors && !g.over) { s.trailT = (s.trailT ?? 0) + dt; while (s.trailT > 0.03) { s.trailT -= 0.03; trailSparks(s.fx, PLAYER_X - 6, g.y, tr.colors); } }
-      s.dustT += dt; if (g.onGround && s.dustT > 0.11) { s.dustT = 0; dust(s.fx, PLAYER_X - 8, g.y, 1); }
+      s.dustT += dt; if (g.onGround && s.dustT > (g.crouch ? 0.05 : 0.11)) { s.dustT = 0; dust(s.fx, g.crouch ? PLAYER_X + 16 : PLAYER_X - 8, g.y, g.crouch ? 2 : 1); }       // a slide kicks up more dust, from the heels out front
       for (const e of g.events.splice(0)) {
         const pop = (text: string, y: number) => s.pops.push({ x: PLAYER_X + 30, y: Math.max(16, y), text, life: 0 });
         const rs = runStats.current;
@@ -678,23 +750,27 @@ export default function Play() {
 
   useEffect(() => {
     const isJumpKey = (e: KeyboardEvent) => e.key === ' ' || e.key === 'ArrowUp' || e.key.toLowerCase() === 'w';
+    const isDuckKey = (e: KeyboardEvent) => e.key === 'ArrowDown' || e.key.toLowerCase() === 's';
+    const letGoOfDuck = () => { duckHeld.current = false; duckPtr.current = null; duck(game.current, false); };
     const onKey = (e: KeyboardEvent) => {
       if (phase === 'pick' || e.metaKey || e.ctrlKey || e.altKey) return;       // only while a game is on screen, and never steal shortcuts
       // These keys scroll the page. Stop that for every press, including the repeats sent while a key is held for a high jump.
       if (isJumpKey(e) || e.key === 'ArrowDown') e.preventDefault();
       if (e.repeat) return;
-      if (isJumpKey(e)) {
+      if (isDuckKey(e)) { duckHeld.current = true; if (phase !== 'over') duck(game.current, true); }
+      else if (isJumpKey(e)) {
         if (phase === 'over') { if (performance.now() - overAt.current > 400) begin(); } else tap();
       } else if (e.key === 'Enter' && phase === 'over' && performance.now() - overAt.current > 400) { e.preventDefault(); begin(); }
     };
-    const onKeyUp = (e: KeyboardEvent) => { if (isJumpKey(e)) release(game.current); };
+    const onKeyUp = (e: KeyboardEvent) => { if (isJumpKey(e)) release(game.current); else if (isDuckKey(e)) letGoOfDuck(); };
     // Letting go anywhere ends the hold, even if a finger slides off the stage.
-    const onUp = () => release(game.current);
+    const onUp = (e: Event) => { if ((e as PointerEvent).pointerId !== undefined && (e as PointerEvent).pointerId === duckPtr.current) return; release(game.current); };
+    const onBlur = () => { release(game.current); letGoOfDuck(); };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp); window.addEventListener('blur', onUp);
+    window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp); window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp); window.removeEventListener('blur', onUp);
+      window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp); window.removeEventListener('blur', onBlur);
     };
   }, [tap, phase, begin]);
 
@@ -766,8 +842,21 @@ export default function Play() {
               <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)' }}>
                 <p className="display animate-pulse text-2xl text-white">Tap to run and jump</p>
                 <p className="label mt-1 text-bone">Hold to jump higher · tap again in the air to jump twice</p>
+                <p className="label mt-1 text-bone" data-testid="duck-hint">Hold ↓ or S to duck under hanging gear</p>
                 <p className="label mt-1 text-[#ffd23f]" data-testid="daily-note">Today&apos;s run · same stage for everyone</p>
               </div>
+            )}
+            {phase === 'play' && (
+              <button type="button" data-testid="duck" aria-label="Duck (hold)"
+                onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.setPointerCapture?.(e.pointerId); duckPtr.current = e.pointerId; duckHeld.current = true; duck(game.current, true); }}
+                onPointerUp={(e) => { e.stopPropagation(); duckPtr.current = null; duckHeld.current = false; duck(game.current, false); }}
+                onPointerCancel={() => { duckPtr.current = null; duckHeld.current = false; duck(game.current, false); }}
+                onLostPointerCapture={() => { duckPtr.current = null; duckHeld.current = false; duck(game.current, false); }}
+                onContextMenu={(e) => e.preventDefault()}
+                className="label absolute bottom-10 left-3 flex h-16 w-16 select-none flex-col items-center justify-center gap-0.5 rounded-full border border-white/30 bg-black/45 text-white active:bg-white/25" style={{ touchAction: 'none' }}>
+                <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden><path d="M3 5l5 6 5-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <span>Duck</span>
+              </button>
             )}
             {phase === 'play' && score < 25 && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center label whitespace-nowrap text-white" style={{ textShadow: '0 1px 0 #000, 0 0 6px #000, 0 0 12px #000' }}>Hold = higher · air tap = 2nd jump</p>}
             {phase === 'over' && (
@@ -794,7 +883,7 @@ export default function Play() {
           {board && (phase === 'ready' || phase === 'over') && <Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} />}
           {board && (phase === 'ready' || phase === 'over') && <Boards board={board} alltime={alltime} view={boardView} onView={showView} limit={5} />}
           <p className="flex items-center gap-3 text-sm text-bone-dim"><Sprite member={member} size={2} /><span><strong className="text-white">{member.name}</strong> · best {best} m</span></p>
-          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. Bounce pads throw you high, so ride one and grab the arc above it. Loose planks in a wide gap fall soon after you land, so keep moving. A shield takes one hit, a magnet pulls picks in and the spotlight slows the stage for a few seconds. Everyone runs and jumps the same, so pick whoever you like.</p>
+          <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. From about ten seconds in, some hazards hang from the rig above: hold ↓ or S (or the Duck button) to slide under them, and jumping will not clear them. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. Bounce pads throw you high, so ride one and grab the arc above it. Loose planks in a wide gap fall soon after you land, so keep moving. A shield takes one hit, a magnet pulls picks in and the spotlight slows the stage for a few seconds. Everyone runs and jumps the same, so pick whoever you like.</p>
         </div>
       )}
       {phase === 'over' && <ShareCardDialog open={sharing} onClose={() => setSharing(false)} card={runCard} note="The picture is drawn on your device and never uploaded. It shows your runner, score and rank, nothing about you." />}

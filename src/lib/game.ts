@@ -12,6 +12,9 @@ export const AIR_TIME = (2 * JUMP_V) / GRAVITY;           // about 0.69 s
 export const APEX = (JUMP_V * JUMP_V) / (2 * GRAVITY);    // about 90 units
 export const HIT_HALF_W = 6;          // the hitbox is smaller than the drawing, so near-misses are forgiven
 export const HIT_H = 34;
+export const DUCK_H = 18;            // ducked, you are this tall: low enough to slide under a hanging hazard
+export const HIGH_CLEAR = 26;        // a hanging hazard's underside is this far above the surface: standing (34) hits it, ducking (18) clears it by 8
+export const FAST_FALL = 2.2;        // holding duck in the air makes you fall this much harder (never changes how high a jump goes)
 export const FOOT_HALF_W = 7;         // your feet are a little wider, so you can land on the very edge of a platform
 export const LEDGE_STEP = 8;          // a platform lip this much higher than your feet is climbed instead of hit
 export const DEATH_Y = 250;           // feet this low means you fell down a gap
@@ -44,9 +47,11 @@ export const MAX_BONUS_PER_SECOND = 6;  // the most bonus metres a run can earn 
 export const SLOW_FACTOR = 0.6;       // how fast the world runs while it lasts
 const PLANK_GAP_MIN = 32;             // the shortest gap either side of a plank
 
-export type ObstacleKind = 'amp' | 'amps' | 'monitor' | 'stack' | 'cable';
+export type ObstacleKind = 'amp' | 'amps' | 'monitor' | 'stack' | 'cable' | 'speaker' | 'lamp' | 'beam';
+/** Hanging hazards hang from the rig above and reach up out of view, so they cannot be jumped, only ducked under. */
+export const isHigh = (k: ObstacleKind) => k === 'speaker' || k === 'lamp' || k === 'beam';
 /** base = the surface it stands on. gap = the closest your feet came above its top; passed = it is behind you now. */
-export interface Obstacle { x: number; w: number; h: number; kind: ObstacleKind; base: number; gap?: number; passed?: boolean }
+export interface Obstacle { x: number; w: number; h: number; kind: ObstacleKind; base: number; gap?: number; passed?: boolean; high?: boolean }
 export type PickupKind = 'pick' | 'shield' | 'magnet' | 'spot';
 /** y is the middle of the pickup. grp is shared by every pick in one arc or row, to count a perfect one. */
 export interface Pickup { x: number; y: number; kind: PickupKind; grp: { left: number; n: number } }
@@ -72,6 +77,7 @@ export interface Game {
   y: number; vy: number; onGround: boolean;
   buffer: number; airTap: number; coyote: number;
   holding: boolean; cuttable: boolean; airJumps: number;
+  ducking: boolean; crouch: boolean;               // duck is held, and you are actually crouched this step (held on the ground, or stuck under a hanging hazard)
   platforms: Platform[]; obstacles: Obstacle[]; pickups: Pickup[];
   pads: Pad[]; debris: Debris[];
   picks: number; shield: boolean; magnet: number; protect: number;   // picks collected, shield held, seconds of magnet left, seconds of passing through
@@ -86,6 +92,8 @@ export interface Game {
 
 const SIZES: Record<ObstacleKind, { w: number; h: number }> = {
   amp: { w: 20, h: 26 }, amps: { w: 34, h: 26 }, monitor: { w: 30, h: 18 }, stack: { w: 20, h: 44 }, cable: { w: 24, h: 13 },
+  // h is the size of the hanging body that is drawn; what hangs above it runs out of view
+  speaker: { w: 30, h: 26 }, lamp: { w: 26, h: 24 }, beam: { w: 54, h: 12 },
 };
 
 /**
@@ -124,7 +132,7 @@ export const createDailyGame = (day: string) => createGame(mulberry32(hashString
 
 export function createGame(rng: () => number = Math.random): Game {
   const g: Game = {
-    y: GROUND, vy: 0, onGround: true, buffer: 0, airTap: 0, coyote: COYOTE, holding: false, cuttable: false, airJumps: AIR_JUMPS,
+    y: GROUND, vy: 0, onGround: true, buffer: 0, airTap: 0, coyote: COYOTE, holding: false, cuttable: false, airJumps: AIR_JUMPS, ducking: false, crouch: false,
     platforms: [{ x: -80, w: 560, top: GROUND, kind: 'deck' }], obstacles: [], pickups: [], pads: [], debris: [], picks: 0, shield: false, magnet: 0, protect: 0, slow: 0, floorTop: GROUND, cam: 0,
     dist: 0, bonus: 0, score: 0, time: 0, over: false, cause: null, nextX: 480, lastTop: GROUND, events: [], rng, seed: Math.floor(rng() * 4294967296) >>> 0, count: 0, wx: 480 - PLAYER_X,
   };
@@ -139,6 +147,8 @@ export function createGame(rng: () => number = Math.random): Game {
 export function jump(g: Game) { if (!g.over) { g.buffer = BUFFER; g.airTap = AIR_BUFFER; g.holding = true; } }
 /** Let go of the tap. Letting go while still rising cuts the jump short. */
 export function release(g: Game) { g.holding = false; }
+/** Hold to duck: slide under hanging hazards on the ground, or fall faster in the air. Let go to stand (you stay low while something hangs above you). */
+export function duck(g: Game, on: boolean) { if (!g.over) g.ducking = on; }
 
 const feetOver = (p: Platform) => PLAYER_X + FOOT_HALF_W > p.x && PLAYER_X - FOOT_HALF_W < p.x + p.w;
 
@@ -209,22 +219,31 @@ function fill(g: Game) {
     const lead = vHi * (0.3 - 0.05 * h) + 34 - 8 * h;              // room before the next edge, to get ready for it (a little less as the stage heats up)
     const hasObs = gt > 4 && rnd() < 0.55 + 0.15 * h;
     const hasPad = !hasObs && gt > 6 && rnd() < 0.2;
-    let len: number, obsAt = 0, obsAt2 = -1, padAt = 0, kind: ObstacleKind = 'amp', kind2: ObstacleKind = 'amp';
+    let len: number, obsAt = 0, obsAt2 = -1, padAt = 0, kind: ObstacleKind = 'amp', kind2: ObstacleKind = 'amp', high = false;
     if (hasPad) {
       // A pad throws you into a long flight, so the platform has room to land again (and a little spare for a second jump).
       padAt = arrive + 30 + rnd() * 20;
       len = padAt + PAD_W + vHi * BOUNCE_TIME + 50 + lead + rnd() * 40;
     } else if (hasObs) {
       const r2 = rnd();
-      if (r2 < 0.28) kind = 'amp'; else if (r2 < 0.46) kind = 'monitor'; else if (r2 < 0.6) kind = 'cable';
+      // From about ten seconds in, some of the hazards hang from the rig above instead of standing on the deck: duck under those.
+      high = gt > 9 && rnd() < 0.2 + 0.2 * f + 0.1 * h;
+      if (high) kind = r2 < 0.4 ? 'speaker' : r2 < 0.75 ? 'lamp' : 'beam';
+      else if (r2 < 0.28) kind = 'amp'; else if (r2 < 0.46) kind = 'monitor'; else if (r2 < 0.6) kind = 'cable';
       else if (r2 < 0.72 + 0.12 * f) kind = 'stack'; else kind = 'amps';
       const { w } = SIZES[kind];
       obsAt = arrive + vHi * 0.45 + 30 + rnd() * 40;
       let end = obsAt + w;
-      // Later in a run, gear comes in pairs: land, and there is just time to jump again.
+      // Later in a run, hazards come in pairs. After gear you land and there is just time to jump again (or to duck);
+      // after a hanging hazard you jump straight out of the slide, so the second one is always gear to jump.
       if (gt > 50 && rnd() < 0.5 * h) {
-        kind2 = rnd() < 0.5 ? 'amp' : 'monitor';
-        obsAt2 = end + vHi * (AIR_TIME + 0.2) + rnd() * 20;
+        const r3 = rnd();
+        if (high) { kind2 = r3 < 0.5 ? 'amp' : 'monitor'; obsAt2 = end + vHi * 0.5 + 24 + rnd() * 20; }
+        else {
+          const duckNext = rnd() < 0.55;
+          kind2 = duckNext ? (r3 < 0.5 ? 'speaker' : 'lamp') : (r3 < 0.5 ? 'amp' : 'monitor');
+          obsAt2 = end + vHi * (AIR_TIME + (duckNext ? 0.34 : 0.2)) + rnd() * 20;
+        }
         end = obsAt2 + SIZES[kind2].w;
       }
       len = end + vHi * AIR_TIME * 0.6 + 40 + lead + rnd() * 50;
@@ -237,16 +256,16 @@ function fill(g: Game) {
     const x = (plank ? plank.x + plank.w : g.nextX) + gap;
     const rs = rnd();
     g.platforms.push({ x, w: len, top, kind: rs < 0.55 ? 'deck' : rs < 0.8 ? 'truss' : 'roof' });
-    if (hasObs) g.obstacles.push({ x: x + obsAt, w: SIZES[kind].w, h: SIZES[kind].h, kind, base: top });
-    if (hasObs && obsAt2 >= 0) g.obstacles.push({ x: x + obsAt2, w: SIZES[kind2].w, h: SIZES[kind2].h, kind: kind2, base: top });
+    if (hasObs) g.obstacles.push({ x: x + obsAt, w: SIZES[kind].w, h: SIZES[kind].h, kind, base: top, ...(isHigh(kind) ? { high: true } : {}) });
+    if (hasObs && obsAt2 >= 0) g.obstacles.push({ x: x + obsAt2, w: SIZES[kind2].w, h: SIZES[kind2].h, kind: kind2, base: top, ...(isHigh(kind2) ? { high: true } : {}) });
     if (hasPad) g.pads.push({ x: x + padAt, w: PAD_W, base: top, hit: 0, used: false });
-    placePickups(g, { rnd, gt, x, len, top, prev: from, gap, dy, arrive, lead, hasObs, obsAt, obsW: hasObs ? SIZES[kind].w : 0, pad: hasPad ? padAt : undefined });
+    placePickups(g, { rnd, gt, x, len, top, prev: from, gap, dy, arrive, lead, hasObs, obsAt, obsW: hasObs ? SIZES[kind].w : 0, high, pad: hasPad ? padAt : undefined });
     g.wx += x + len - g.nextX;
     g.nextX = x + len; g.lastTop = top;
   }
 }
 
-interface Spot { rnd: () => number; gt: number; x: number; len: number; top: number; prev: number; gap: number; dy: number; arrive: number; lead: number; hasObs: boolean; obsAt: number; obsW: number; pad?: number }
+interface Spot { rnd: () => number; gt: number; x: number; len: number; top: number; prev: number; gap: number; dy: number; arrive: number; lead: number; hasObs: boolean; obsAt: number; obsW: number; high?: boolean; pad?: number }
 /** A full jump's feet height above where it started, t seconds in. */
 const arcLift = (t: number) => JUMP_V * t - 0.5 * GRAVITY * t * t;
 function addPicks(g: Game, pts: { x: number; y: number }[], floor = 14) {
@@ -265,6 +284,11 @@ function placePickups(g: Game, s: Spot) {
       const cx = s.x + s.pad + PAD_W / 2, n = 7, pts: { x: number; y: number }[] = [];
       for (let k = 0; k < n; k++) { const t = 0.15 + (k * (BOUNCE_TIME - 0.3)) / (n - 1); pts.push({ x: cx + v * t, y: s.top - (BOUNCE_V * t - 0.5 * GRAVITY * t * t) - 16 }); }
       addPicks(g, pts, -400);
+    }
+  } else if (s.hasObs && s.high) {                                // under a hanging hazard: a short row of picks at ground level shows where to duck
+    if (roll < 0.8) {
+      const n = 4, x0 = s.x + s.obsAt + s.obsW / 2 - 18;
+      addPicks(g, Array.from({ length: n }, (_, k) => ({ x: x0 + k * 12, y: s.top - 8 })));
     }
   } else if (s.hasObs) {
     if (roll < 0.8) {                                             // over the gear
@@ -335,7 +359,7 @@ export function step(g: Game, dt: number) {
 
   if (!g.onGround) {
     const prevY = g.y;
-    g.vy += GRAVITY * dt;
+    g.vy += GRAVITY * dt * (g.ducking && g.vy > 0 ? FAST_FALL : 1);       // hold duck on the way down to drop faster
     g.y += g.vy * dt;
     if (g.vy >= 0) {
       // Coming down: land on the highest surface you crossed this step.
@@ -345,7 +369,12 @@ export function step(g: Game, dt: number) {
     }
   } else g.floorTop = g.y;
 
-  const left = PLAYER_X - HIT_HALF_W, right = PLAYER_X + HIT_HALF_W, top = g.y - HIT_H;
+  const left = PLAYER_X - HIT_HALF_W, right = PLAYER_X + HIT_HALF_W;
+  // Crouched while duck is held on the ground. If you were crouched and let go while still under a hanging hazard, you stay low until you are
+  // clear (letting go a moment early is forgiven). Standing up into one by walking into it is not: that is a hit.
+  const hangs = (o: Obstacle) => !!o.high && right > o.x + 2 && left < o.x + o.w - 2;
+  g.crouch = g.onGround && (g.ducking || (g.crouch && g.obstacles.some((o) => hangs(o) && g.y - HIT_H < o.base - HIGH_CLEAR - 2)));
+  const top = g.y - (g.crouch ? DUCK_H : HIT_H);
   // The side of a higher platform is a wall; a lip only a little higher is climbed.
   for (const p of g.platforms) {
     if (right > p.x + 2 && left < p.x + p.w - 2 && g.y > p.top + 0.5) {
@@ -380,6 +409,7 @@ export function step(g: Game, dt: number) {
   }
   if (g.y > DEATH_Y) { die(g, 'fall'); return; }
   for (const o of g.obstacles) {
+    if (o.high) { if (hangs(o) && top < o.base - HIGH_CLEAR - 2 && !absorb(g)) { die(g, 'hit'); return; } continue; }
     if (right > o.x + 2 && left < o.x + o.w - 2 && g.y > o.base - o.h + 2 && top < o.base && !absorb(g)) { die(g, 'hit'); return; }
   }
 
@@ -406,6 +436,7 @@ export function step(g: Game, dt: number) {
   // Close calls: remember how near your feet came to the top of each piece of gear, and pay out once it is behind you.
   for (const o of g.obstacles) {
     if (o.passed) continue;
+    if (o.high) { if (o.x + o.w - 2 <= left) o.passed = true; continue; }          // no close-call bonus for ducking: nothing to measure above your feet
     if (right > o.x + 2 && left < o.x + o.w - 2) o.gap = Math.min(o.gap ?? Infinity, o.base - o.h - g.y);
     else if (o.x + o.w - 2 <= left) {
       o.passed = true;

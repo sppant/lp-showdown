@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAX_BONUS_PER_SECOND, createGame, step, jump, release, timeToLand, floorAt, tAir, MEMBERS, GROUND, PLAYER_X, APEX, speedFor, BUFFER, MIN_JUMP_V, CEILING, CLOSE_BONUS,
+  MAX_BONUS_PER_SECOND, createGame, step, jump, release, duck, DUCK_H, HIT_H, HIGH_CLEAR, FAST_FALL, isHigh, timeToLand, floorAt, tAir, MEMBERS, GROUND, PLAYER_X, APEX, speedFor, BUFFER, MIN_JUMP_V, CEILING, CLOSE_BONUS,
   TOP_MIN, TOP_MAX, DEATH_Y, GRAVITY, JUMP_V, AIR_TIME, PICK_VALUE, PERFECT_BONUS, MAGNET_TIME, PROTECT_TIME, createDailyGame, hardness, RAMP_END, SPEED_TOP, timeAtDist, distAtTime, BOUNCE_V, BOUNCE_TIME, PAD_W, CRUMBLE_TIME, SLOW_TIME, SLOW_FACTOR, type Game, type Platform, type Obstacle, type Pickup,
 } from '@/lib/game';
 
@@ -21,11 +21,14 @@ const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 60 && 
 const tRise = (h: number) => (JUMP_V - Math.sqrt(JUMP_V * JUMP_V - 2 * GRAVITY * h)) / GRAVITY;
 function makeBot() {
   return (g: Game) => {
-    if (!g.onGround) return;
     const speed = speedFor(g.time);
+    // Duck from just before a hanging hazard until it is behind you; on the ground only.
+    const under = g.obstacles.some((q) => q.high && q.x < PLAYER_X + 8 + speed * 0.12 && q.x + q.w > PLAYER_X - 8);
+    duck(g, under && g.onGround);
+    if (!g.onGround) return;
     const cur = g.platforms.find((p) => p.x < PLAYER_X + 7 && p.x + p.w > PLAYER_X - 7 && Math.abs(p.top - g.y) < 0.01);
     if (!cur) return;
-    const o = g.obstacles.find((q) => q.x >= cur.x && q.x + q.w <= cur.x + cur.w + 0.5 && q.x + q.w > PLAYER_X - 6);   // gear on this platform, still ahead
+    const o = g.obstacles.find((q) => !q.high && q.x >= cur.x && q.x + q.w <= cur.x + cur.w + 0.5 && q.x + q.w > PLAYER_X - 6);   // gear on this platform, still ahead
     if (o) { if ((o.x - PLAYER_X + o.w / 2) / speed <= AIR_TIME / 2 + 0.01) jump(g); return; }
     const next = g.platforms.filter((p) => p.x > cur.x).sort((p, q) => p.x - q.x)[0];
     if (!next) return;
@@ -379,7 +382,7 @@ describe('stage hop engine', () => {
             seen.add(k); kinds.add(k.kind); groups.set(k.grp, (groups.get(k.grp) ?? 0) + 1);
             expect(k.y).toBeGreaterThanOrEqual(-200); expect(k.y).toBeLessThanOrEqual(TOP_MAX);
             // a pick must not sit inside a piece of gear
-            for (const o of g.obstacles) expect(k.x > o.x - 2 && k.x < o.x + o.w + 2 && k.y > o.base - o.h - 2 && k.y < o.base).toBe(false);
+            for (const o of g.obstacles) if (!o.high) expect(k.x > o.x - 2 && k.x < o.x + o.w + 2 && k.y > o.base - o.h - 2 && k.y < o.base).toBe(false);   // (picks under a hanging hazard are meant to be: duck for them)
           }
           bot(g); step(g, 1 / 60);
         }
@@ -592,7 +595,7 @@ describe('stage hop engine', () => {
         for (let i = 0; i < 60 * 200 && !g.over; i++) {
           for (const o of g.obstacles) if (!seen.has(o)) {
             seen.add(o);
-            for (const q of g.obstacles) if (q !== o && q.base === o.base && q.x > o.x) {
+            for (const q of g.obstacles) if (q !== o && !o.high && !q.high && q.base === o.base && q.x > o.x) {
               const space = (q.x - (o.x + o.w)) / speedFor(g.time);
               if (space < 2) expect(space).toBeGreaterThan(AIR_TIME + 0.15);     // time between the two pieces: a whole jump plus a moment to react
             }
@@ -711,5 +714,96 @@ describe('stage hop engine', () => {
     expect(MEMBERS).toHaveLength(6);
     expect(new Set(MEMBERS.map((m) => Object.keys(m).sort().join(','))).size).toBe(1);
     expect(MEMBERS.map((m) => m.name)).toEqual(['Mike', 'Brad', 'Mr Hahn', 'Dave', 'Emily', 'Colin']);
+  });
+
+  describe('duck and hanging hazards', () => {
+    const hanging = (g: Game, at = PLAYER_X + 90, kind: 'speaker' | 'lamp' | 'beam' = 'speaker') => {
+      flat(g); g.obstacles = [{ x: at, w: kind === 'beam' ? 54 : 30, h: 26, kind, base: GROUND, high: true }];
+    };
+    const run = (g: Game, secs: number, each?: (i: number) => void) => { for (let i = 0; i < secs * 60 && !g.over; i++) { each?.(i); step(g, 1 / 60); } };
+
+    it('is built so that standing hits a hanging hazard and ducking clears it with room to spare, and jumping cannot clear it', () => {
+      expect(HIT_H).toBeGreaterThan(HIGH_CLEAR);                     // standing: head into it
+      expect(DUCK_H).toBeLessThanOrEqual(HIGH_CLEAR - 4);            // ducked: a margin of at least 4 units
+      expect(isHigh('speaker') && isHigh('lamp') && isHigh('beam') && !isHigh('amp') && !isHigh('cable')).toBe(true);
+    });
+    it('ends the run if you stand or jump into it, and lets you slide under it', () => {
+      for (const kind of ['speaker', 'lamp', 'beam'] as const) {
+        const a = createGame(seeded(3)); hanging(a, PLAYER_X + 90, kind); run(a, 1.5);
+        expect(a.over).toBe(true); expect(a.cause).toBe('hit');                           // standing
+        const b = createGame(seeded(3)); hanging(b, PLAYER_X + 90, kind); run(b, 1.5, (i) => { if (i === 5) jump(b); });
+        expect(b.over).toBe(true);                                                         // a jump goes over nothing: it hangs up out of view
+        const c = createGame(seeded(3)); hanging(c, PLAYER_X + 90, kind); duck(c, true); run(c, 1.5);
+        expect(c.over).toBe(false); expect(c.crouch).toBe(true);                           // ducking the whole way
+      }
+    });
+    it('ducks at any speed the game reaches', () => {
+      for (const t of [0, 40, 120, 200, 260]) {
+        const g = createGame(seeded(4)); hanging(g); g.time = t; duck(g, true);
+        run(g, 1.6); expect(g.over).toBe(false);
+      }
+    });
+    it('keeps you low until you are clear if you let go a moment early, and stands you up afterwards', () => {
+      const g = createGame(seeded(5)); hanging(g, PLAYER_X + 40); duck(g, true);
+      let early = false;
+      run(g, 1.5, () => { if (g.obstacles[0] && g.obstacles[0].x < PLAYER_X) { duck(g, false); early = true; } });
+      expect(early).toBe(true); expect(g.over).toBe(false);
+      expect(g.crouch).toBe(false);                                                        // clear of it: standing again
+    });
+    it('does not help against gear: ducking into an amp is still a hit', () => {
+      const g = createGame(seeded(6)); flat(g); g.obstacles = [{ x: PLAYER_X + 60, w: 20, h: 26, kind: 'amp', base: GROUND }]; duck(g, true);
+      run(g, 1.2); expect(g.over).toBe(true);
+    });
+    it('does nothing for the jump: holding duck in the air only drops you faster, never lower or higher at the top', () => {
+      const a = createGame(seeded(7)), b = createGame(seeded(7)); flat(a); flat(b);
+      let topA = a.y, topB = b.y, landA = 0, landB = 0;
+      jump(a); jump(b); duck(b, true);
+      for (let i = 0; i < 120; i++) {
+        step(a, 1 / 60); step(b, 1 / 60); topA = Math.min(topA, a.y); topB = Math.min(topB, b.y);
+        if (!landA && a.onGround) landA = i; if (!landB && b.onGround) landB = i;
+      }
+      expect(Math.abs(topA - topB)).toBeLessThan(10);
+      expect(landB).toBeLessThan(landA); expect(FAST_FALL).toBeGreaterThan(1);
+    });
+    it('collects the picks under a hanging hazard when you duck, and the shield forgives one mistake', () => {
+      const g = createGame(seeded(8)); hanging(g, PLAYER_X + 60);
+      g.pickups = [0, 1, 2].map((k) => ({ x: PLAYER_X + 66 + k * 10, y: GROUND - 8, kind: 'pick' as const, grp: { left: 3, n: 3 } }));
+      duck(g, true); run(g, 1.2);
+      expect(g.over).toBe(false); expect(g.picks).toBe(3);
+      const s = createGame(seeded(8)); hanging(s, PLAYER_X + 60); s.shield = true; run(s, 1.2);
+      expect(s.over).toBe(false); expect(s.shield).toBe(false);
+    });
+    it('pays no close-call bonus for ducking, and no bonus is added on top of the server limit', () => {
+      const g = createGame(seeded(9)); hanging(g); duck(g, true); run(g, 1.6);
+      expect(g.bonus).toBe(0);
+    });
+    it('starts after the first ten seconds, then mixes in hanging hazards among the gear, always on a platform you can run along', () => {
+      let early = 0, later = 0, total = 0;
+      for (const seed of [301, 302, 303, 304, 305, 306]) {
+        const g = createGame(seeded(seed)); const bot = makeBot(); const seen = new Set<unknown>();
+        for (let i = 0; i < 60 * 120 && !g.over; i++) {
+          for (const o of g.obstacles) if (!seen.has(o)) {
+            seen.add(o); total++;
+            if (o.high) { if (g.time < 7) early++; else later++; expect(g.platforms.some((p) => p.x <= o.x && p.x + p.w >= o.x + o.w && p.top === o.base)).toBe(true); }
+          }
+          bot(g); step(g, 1 / 60);
+        }
+        expect(g.over).toBe(false);
+      }
+      expect(early).toBe(0); expect(later).toBeGreaterThan(8); expect(later / total).toBeGreaterThan(0.15); expect(later / total).toBeLessThan(0.6);
+    });
+    it('leaves room after a hanging hazard to jump the gear that follows it', () => {
+      for (const seed of [311, 312, 313, 314, 315, 316]) {
+        const g = createGame(seeded(seed)); const bot = makeBot(); const seen = new Set<unknown>();
+        for (let i = 0; i < 60 * 230 && !g.over; i++) {
+          for (const o of g.obstacles) if (!seen.has(o) && o.high) {
+            seen.add(o);
+            for (const q of g.obstacles) if (q !== o && !q.high && q.base === o.base && q.x > o.x) expect((q.x - (o.x + o.w)) / speedFor(g.time)).toBeGreaterThan(0.45);
+          }
+          bot(g); step(g, 1 / 60);
+        }
+        expect(g.over).toBe(false);
+      }
+    });
   });
 });

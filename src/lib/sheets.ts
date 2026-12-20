@@ -5,6 +5,7 @@ import colinUrl from '@/assets/runner/colin.png';
 import daveUrl from '@/assets/runner/dave.png';
 import joeUrl from '@/assets/runner/joe.png';
 import mikeUrl from '@/assets/runner/mike.png';
+import slidesUrl from '@/assets/runner/slides.png';
 
 /** Painted run-cycle strips. Members without one are drawn by code in sprites.ts. */
 export interface Sheet { url: string; cellW: number; cellH: number; runFrames: number; jumpFrame: number; heightUnits: number }
@@ -45,6 +46,22 @@ export function drawRunner(ctx: CanvasRenderingContext2D, sheet: Sheet, frame: n
   return true;
 }
 
+/**
+ * The slide: one baked pose per member (their run frame, laid back with the legs out front), in a strip of equal cells with the figure
+ * resting on the bottom edge. Drawn at the same scale as the run frames, a little flatter, so it fits under hanging hazards.
+ */
+const SLIDE_ORDER = ['mike', 'brad', 'joe', 'dave', 'emily', 'colin'];
+const SLIDE_CELL = { w: 172, h: 108 };
+export const SLIDE_SQUASH = 0.82;
+export function drawSlide(ctx: CanvasRenderingContext2D, sheet: Sheet, id: string, x: number, feetY: number, alpha = 1) {
+  const img = layer(slidesUrl), i = SLIDE_ORDER.indexOf(id); if (!img || i < 0) return false;
+  const k = sheet.heightUnits / sheet.cellH, dw = SLIDE_CELL.w * k, dh = SLIDE_CELL.h * k * SLIDE_SQUASH;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, i * SLIDE_CELL.w, 0, SLIDE_CELL.w, SLIDE_CELL.h, x - dw / 2 + 2, feetY + 1 - dh, dw, dh);
+  ctx.restore(); ctx.imageSmoothingEnabled = false;
+  return true;
+}
+
 export function drawSheetFrame(ctx: CanvasRenderingContext2D, sheet: Sheet, frame: number, dx: number, dyBottom: number, dh: number) {
   const img = sheetImage(sheet); if (!img) return false;
   const dw = (sheet.cellW / sheet.cellH) * dh;
@@ -66,7 +83,7 @@ function layer(url: string): HTMLImageElement | null {
   if (!img) { if (typeof Image === 'undefined') return null; img = new Image(); img.src = url; layerCache.set(url, img); }
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
-export function stageReady(): boolean { return !!(layer(skyUrl) && layer(midUrl) && layer(deckUrl)); }
+export function stageReady(): boolean { layer(slidesUrl); return !!(layer(skyUrl) && layer(midUrl) && layer(deckUrl)); }
 
 export const DECK_TOP = 144;      // world y where the deck's lit top begins; the runner stands a little below it
 
