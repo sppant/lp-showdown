@@ -584,10 +584,10 @@ export default function Play() {
   // The run.
   useEffect(() => {
     if (phase !== 'play') return;
-    let raf = 0; let last = performance.now();
+    let raf = 0; let last = -1;                              // the animation clock only: its timestamps are not on the same scale as performance.now(), so never mix them
     const tick = (now: number) => {
       const g = game.current, s = scene.current;
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const dt = last < 0 ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;      // the first frame takes no step; time never runs backwards
       step(g, dt); tickAnim(s.anim, dt, g.onGround);
       // Dust: a puff on every landing and a trail while running.
       if (g.onGround && !s.wasOnGround) { dust(s.fx, PLAYER_X - 4, g.y, 7); sfx('land'); s.anim.land = LAND_T; s.anim.flip = 0; }
@@ -627,7 +627,7 @@ export default function Play() {
       s.shake = Math.max(0, s.shake - dt * 3.5);
       if (g.over) {
         burst(s.fx, PLAYER_X, Math.min(g.y - 18, g.cam + H - 24)); s.shake = 1; s.anim.tumble = startTumble(g.cause, PLAYER_X, g.y);
-        overAt.current = now; setPhase('over');
+        overAt.current = performance.now(); setPhase('over');
         navigator.vibrate?.(25); stopLoop(); sfx('crash');
         if (g.score > 0 && board) {
           const prev = savedRef.current, before = progressFor(prev, board.day);
@@ -656,9 +656,9 @@ export default function Play() {
   // After a trip, keep animating the burst and the shake for a moment.
   useEffect(() => {
     if (phase !== 'over') return;
-    let raf = 0; let last = performance.now();
+    let raf = 0; let last = -1;
     const tick = (now: number) => {
-      const s = scene.current; const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const s = scene.current; const dt = last < 0 ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
       updateParticles(s.fx, dt); tickAnim(s.anim, dt); s.shake = Math.max(0, s.shake - dt * 3.5);
       for (const p of s.pops) { p.life += dt; p.y -= 18 * dt; }
       s.pops = s.pops.filter((p) => p.life < POP_LIFE);

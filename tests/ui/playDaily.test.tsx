@@ -246,4 +246,21 @@ describe('Stage Hop daily run', () => {
       await waitFor(() => expect(api.getGameAlltime.mock.calls.length).toBeGreaterThanOrEqual(2));
     }, 15000);
   });
+
+  it('never runs the game backwards because the animation clock and performance.now() disagree: standing still stays safe for a moment, whatever the gap', async () => {
+    // In a browser the two clocks are only a frame apart, but in a long-lived process they can be seconds apart. The first step used to be the
+    // difference between them, so a gap pushed the whole stage out from under the runner at once.
+    for (const behind of [400, 8000, 30000]) {
+      const orig = window.requestAnimationFrame.bind(window);
+      const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => orig((t) => cb(t - behind)));
+      try {
+        renderIt(); const user = userEvent.setup();
+        await screen.findByTestId('game-board'); await user.click(screen.getByRole('button', { name: 'Play as Mike' }));
+        await user.keyboard(' ');
+        await waitFor(() => expect(api.startGameRun).toHaveBeenCalled());
+        await new Promise((r) => setTimeout(r, 900));
+        expect(screen.queryByTestId('game-over')).not.toBeInTheDocument();       // the first platform is long and safe
+      } finally { spy.mockRestore(); cleanup(); }
+    }
+  }, 20000);
 });
