@@ -1,6 +1,6 @@
 // DEV ONLY — swapped in by `npm run dev:fixtures` (see vite.config.ts). Never part of `npm run build`.
 // Lets the UI be developed and screenshotted without a Supabase project. All numbers here are placeholders.
-import type { GameBoard, GameBoardRow, ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
+import type { AllTimeBoard, AllTimeRow, GameBoard, GameBoardRow, ChampionBoard, PredictionStats, AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, Song, SongImport, StatsData } from '@/lib/types';
 import { nextEtMidnight } from '@/lib/time';
 import { ApiError } from '@/lib/errors';
 
@@ -174,6 +174,21 @@ const gameBoard = (): GameBoard => {
     .sort((a, b) => b.score - a.score).map((r, i) => ({ ...r, rank: i + 1 }));
   const mine = all.find((r) => r.mine);
   return { day: gameDay(), total: all.length, top: all.slice(0, 20), mine: mine ? { rank: mine.rank, name: mine.name, member: mine.member, score: mine.score } : null, my_name: 'GoldenSiren31' };
+};
+// Made-up all-time rows, only for looking at the layout.
+const fxAll: Omit<AllTimeRow, 'rank' | 'mine'>[] = [
+  { name: 'SilentSpark92', member: 'joe', score: 10273, day: '2026-12-20' }, { name: 'BurningStrobe73', member: 'mike', score: 7161, day: '2026-12-20' },
+  { name: 'GoldenVerse76', member: 'emily', score: 6947, day: '2026-12-19' }, { name: 'NeonSpark82', member: 'colin', score: 4802, day: '2026-12-19' },
+  { name: 'LoudMosh07', member: 'joe', score: 3571, day: '2026-12-18' }, { name: 'RapidVerse60', member: 'dave', score: 2506, day: '2026-12-18' },
+  { name: 'LuckyRiff75', member: 'emily', score: 1910, day: '2026-12-17' }, { name: 'DustyRiff92', member: 'emily', score: 1442, day: '2026-12-17' },
+  { name: 'StaticPick44', member: 'mike', score: 1230, day: '2026-12-16' }, { name: 'RapidRoadie26', member: 'brad', score: 987, day: '2026-12-15' },
+  { name: 'NeonSiren72', member: 'mike', score: 712, day: '2026-12-15' },
+];
+export const getGameAlltime = async (): Promise<AllTimeBoard> => {
+  const all = [...fxAll.map((r) => ({ ...r, mine: false })), ...(fxMine ? [{ name: 'GoldenSiren31', member: fxMine.member, score: fxMine.score, day: gameDay(), mine: true }] : [])]
+    .sort((a, b) => b.score - a.score).map((r, i) => ({ ...r, rank: i + 1 }));
+  const mine = all.find((r) => r.mine);
+  return { total: all.length, top: all.slice(0, 10), mine: mine ? { rank: mine.rank, name: mine.name, member: mine.member, score: mine.score, day: mine.day } : null };
 };
 let fxRun = 0; const fxMembers = new Map<string, string>();
 export const getGameBoard = async (): Promise<GameBoard> => gameBoard();

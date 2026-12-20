@@ -1,12 +1,12 @@
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { GameBoard } from '@/lib/types';
+import type { AllTimeBoard, GameBoard } from '@/lib/types';
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.value }));
-const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
+const api = vi.hoisted(() => ({ getGameBoard: vi.fn(), getGameAlltime: vi.fn(), startGameRun: vi.fn(), submitGameScore: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/lib/shareRun', async (orig) => ({ ...(await orig<typeof import('@/lib/shareRun')>()), renderRunPng: vi.fn().mockResolvedValue(new Blob(['x'], { type: 'image/png' })) }));
 
@@ -21,7 +21,16 @@ const board = (over: Partial<GameBoard> = {}): GameBoard => ({
   ], ...over,
 });
 
+const alltimeBoard = (over: Partial<AllTimeBoard> = {}): AllTimeBoard => ({
+  total: 14, mine: null,
+  top: [
+    { rank: 1, name: 'SilentSpark92', member: 'joe', score: 10273, day: '2026-12-14', mine: false },
+    { rank: 2, name: 'BurningStrobe73', member: 'mike', score: 7161, day: '2026-12-11', mine: false },
+  ], ...over,
+});
+
 beforeEach(() => {
+  api.getGameAlltime.mockReset().mockResolvedValue(alltimeBoard());
   auth.value = { gameBest: null, saveGameBest: vi.fn().mockResolvedValue(undefined), ensureSession: vi.fn().mockResolvedValue(undefined) };
   api.getGameBoard.mockReset().mockResolvedValue(board());
   api.startGameRun.mockReset().mockResolvedValue('run-1');
@@ -188,5 +197,53 @@ describe('Stage Hop daily run', () => {
     done(board());
     expect(await screen.findByTestId('streak')).toHaveTextContent('3-day streak');
     expect(screen.getByTestId('lifetime-picks')).toHaveTextContent('80 picks');
+  });
+
+  describe('the all-time top 10', () => {
+    it('is a tab next to today, asks the server only when you open it, and lists each player once with their best and the day', async () => {
+      renderIt();
+      const user = userEvent.setup();
+      await screen.findByTestId('game-board');
+      expect(api.getGameAlltime).not.toHaveBeenCalled();
+      expect(screen.getByTestId('tab-today')).toHaveAttribute('aria-selected', 'true');
+      await user.click(screen.getByTestId('tab-alltime'));
+      const b = await screen.findByTestId('alltime-board');
+      expect(api.getGameAlltime).toHaveBeenCalledTimes(1);
+      expect(within(b).getByText('SilentSpark92')).toBeInTheDocument();
+      expect(within(b).getByText(/10273/)).toBeInTheDocument();
+      expect(within(b).getByText(/Mr Hahn · /)).toBeInTheDocument();
+      expect(within(b).getByText(/14 runners ever/)).toBeInTheDocument();
+      expect(screen.queryByTestId('game-board')).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('tab-today'));
+      expect(await screen.findByTestId('game-board')).toBeInTheDocument();
+    });
+    it('marks your row, and shows your place when you are below the top ten', async () => {
+      api.getGameAlltime.mockResolvedValue(alltimeBoard({ mine: { rank: 23, name: 'LoudRiff12', member: 'mike', score: 412, day: '2026-12-19' } }));
+      renderIt(); const user = userEvent.setup();
+      await screen.findByTestId('game-board'); await user.click(screen.getByTestId('tab-alltime'));
+      expect(await screen.findByText(/#23/)).toBeInTheDocument();
+      expect(screen.getByText(/LoudRiff12 · 412 m/)).toBeInTheDocument();
+    });
+    it('says so when nobody is on it yet, and says so (and tries again on the next open) when it cannot load', async () => {
+      api.getGameAlltime.mockResolvedValueOnce(alltimeBoard({ total: 0, top: [] }));
+      renderIt(); const user = userEvent.setup();
+      await screen.findByTestId('game-board'); await user.click(screen.getByTestId('tab-alltime'));
+      expect(await screen.findByText(/nobody is on the all-time board yet/i)).toBeInTheDocument();
+      cleanup();
+      api.getGameAlltime.mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue(alltimeBoard());
+      renderIt();
+      await screen.findByTestId('game-board'); await user.click(screen.getByTestId('tab-alltime'));
+      expect(await screen.findByTestId('alltime-error')).toBeInTheDocument();
+      await user.click(screen.getByTestId('tab-today')); await user.click(screen.getByTestId('tab-alltime'));
+      expect(await screen.findByTestId('alltime-board')).toBeInTheDocument();
+    });
+    it('refreshes after a ranked run if you have it open, so a new best shows up', async () => {
+      renderIt(); const user = userEvent.setup();
+      await screen.findByTestId('game-board'); await user.click(screen.getByTestId('tab-alltime')); await screen.findByTestId('alltime-board');
+      await user.click(screen.getByRole('button', { name: 'Play as Dave' }));
+      await user.keyboard(' ');
+      await screen.findByTestId('game-over', {}, { timeout: 9000 });
+      await waitFor(() => expect(api.getGameAlltime.mock.calls.length).toBeGreaterThanOrEqual(2));
+    }, 15000);
   });
 });

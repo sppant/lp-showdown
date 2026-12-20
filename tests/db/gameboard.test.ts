@@ -152,4 +152,49 @@ describe('stage hop daily board', () => {
       }
     });
   });
+
+  describe('all-time top 10', () => {
+    const alltime = (uid: string | null) => t.as(uid ? 'authenticated' : 'anon', uid, () => t.one(`select public.get_game_alltime() as r`).then((x: any) => x.r));
+    /** Puts a finished score on a past day directly, as if it had been played then. */
+    const old = (uid: string, score: number, daysAgo: number, member = 'mike') =>
+      t.q(`insert into public.game_scores (day, user_id, member, score, picks, secs) values (public._game_day() - $1::int, $2, $3, $4, 0, 60)`, [daysAgo, uid, member, score]);
+
+    it('starts empty and can be read without signing in', async () => {
+      expect(await alltime(null)).toMatchObject({ total: 0, top: [], mine: null });
+    });
+    it('keeps a score after its day is over, and ranks every player once by their best ever', async () => {
+      const [a, b, c] = [await t.user(), await t.user(), await t.user()];
+      await old(a, 900, 40, 'emily'); await old(a, 300, 10); await old(b, 700, 400, 'brad'); await old(c, 500, 3);
+      await play(c, 650, 90);                                           // today
+      const r = await alltime(null);
+      expect(r.total).toBe(3);
+      expect(r.top.map((x: any) => [x.rank, x.score])).toEqual([[1, 900], [2, 700], [3, 650]]);
+      expect(r.top[0]).toMatchObject({ member: 'emily' });
+      expect(r.top[0].day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect((await board(null)).top.map((x: any) => x.score)).toEqual([650]);     // today's board only has today
+    });
+    it('shows only ten, tells you where you are when you are lower, and marks your own row', async () => {
+      const users: string[] = []; for (let i = 0; i < 12; i++) { const u = await t.user(); users.push(u); await old(u, 1000 - i * 10, 5 + i); }
+      const r = await alltime(users[1]);
+      expect(r.top).toHaveLength(10); expect(r.total).toBe(12);
+      expect(r.top.filter((x: any) => x.mine)).toHaveLength(1); expect(r.top[1].mine).toBe(true);
+      const low = await alltime(users[11]);
+      expect(low.top.some((x: any) => x.mine)).toBe(false);
+      expect(low.mine).toMatchObject({ rank: 12, score: 890 });
+    });
+    it('is not touched by the housekeeping that clears old runs, and is only emptied when a player deletes their account', async () => {
+      const a = await t.user(); await old(a, 800, 30); const b = await t.user(); await old(b, 600, 30);
+      await start(await t.user());                                       // starting a run is what runs the housekeeping
+      expect((await alltime(null)).total).toBe(2);
+      await t.q(`delete from auth.users where id = $1`, [a]);
+      expect((await alltime(null)).top.map((x: any) => x.score)).toEqual([600]);
+    });
+    it('shows nicknames and days only, never an id or an email, and cannot be changed through it', async () => {
+      const a = await t.user(); await old(a, 400, 2);
+      const r = await alltime(a);
+      expect(JSON.stringify(r)).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}-/);
+      expect(r.top[0].name).toMatch(/^[A-Z][a-z]+[A-Z][a-z]+\d\d$/);
+      expect(await t.err(() => t.as('authenticated', a, () => t.q(`update public.game_scores set score = 99999`)))).toMatch(/permission denied/i);
+    });
+  });
 });

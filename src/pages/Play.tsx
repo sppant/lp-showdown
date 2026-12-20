@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { getGameBoard, startGameRun, submitGameScore } from '@/lib/api';
-import type { GameBoard } from '@/lib/types';
+import { getGameAlltime, getGameBoard, startGameRun, submitGameScore } from '@/lib/api';
+import type { AllTimeBoard, GameBoard } from '@/lib/types';
 import { drawMember, drawSide, RUN_CYCLE, SPRITE_H, SPRITE_W, type Pose } from '@/lib/sprites';
 import { SHEETS, drawDeckBlock, drawObstacleArt, drawRunner, drawSheetFrame, drawStage, sheetImage, stageReady } from '@/lib/sheets';
 import { newAnim, poseXform, runFrame, startTumble, tickAnim, tumbleAlpha, tumbling, FLIP_T, LAND_T, TAKEOFF_T, type Anim } from '@/lib/pose';
@@ -341,6 +341,53 @@ function render(ctx: CanvasRenderingContext2D, g: Game, m: Member, s: Scene, top
 
 const memberName = (id: string) => MEMBERS.find((m) => m.id === id)?.name ?? id;
 
+const niceDay = (d: string) => { const t = new Date(`${d}T12:00:00Z`); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); };
+
+/** The all-time top 10: each player's best score ever, kept for good. Same nicknames as the daily board. */
+function AllTimeList({ data }: { data: AllTimeBoard }) {
+  return (
+    <section className="w-full" data-testid="alltime-board" aria-label="All-time Stage Hop top 10">
+      <div className="flex items-baseline justify-between">
+        <h2 className="display text-2xl">All-time top 10</h2>
+        <span className="label">{data.total === 0 ? 'No runs yet' : `${data.total} ${data.total === 1 ? 'runner' : 'runners'} ever`}</span>
+      </div>
+      {data.top.length === 0 ? <p className="mt-2 text-sm text-bone-dim">Nobody is on the all-time board yet. The first score goes up for good.</p> : (
+        <ol className="mt-2 divide-y divide-white/10 border border-white/10">
+          {data.top.map((r) => (
+            <li key={r.rank + r.name} className={`flex items-center gap-3 px-3 py-1.5 text-sm ${r.mine ? 'bg-white/10' : ''}`} data-mine={r.mine || undefined}>
+              <span className="display w-7 text-xl text-bone-mute">{r.rank}</span>
+              <span className="min-w-0 flex-1 truncate">{r.name}{r.mine && <span className="label ml-2 text-blood-bright">You</span>}</span>
+              <span className="label hidden sm:inline">{memberName(r.member)} · {niceDay(r.day)}</span>
+              <span className="display text-xl">{r.score}<span className="label ml-1">m</span></span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {data.mine && !data.top.some((r) => r.mine) && (
+        <p className="mt-2 text-sm text-bone-dim">You: <strong className="text-white">#{data.mine.rank}</strong> · {data.mine.name} · {data.mine.score} m · {niceDay(data.mine.day)}</p>
+      )}
+      <p className="mt-2 text-xs text-bone-mute">Each player appears once, with their best run ever. Scores stay here until someone beats them.</p>
+    </section>
+  );
+}
+
+/** Switch between today's board and the all-time top 10. */
+function Boards({ board, alltime, view, onView, limit }: { board: GameBoard; alltime: AllTimeBoard | null | 'error'; view: 'today' | 'alltime'; onView: (v: 'today' | 'alltime') => void; limit?: number }) {
+  const tab = (id: 'today' | 'alltime', label: string) => (
+    <button type="button" role="tab" aria-selected={view === id} onClick={() => onView(id)} data-testid={`tab-${id}`}
+      className={`px-4 py-2 text-sm uppercase tracking-wider ${view === id ? 'bg-white/10 text-white' : 'text-bone-mute hover:text-white'}`}>{label}</button>
+  );
+  return (
+    <div className="w-full max-w-xl">
+      <div role="tablist" aria-label="Leaderboard" className="mb-3 inline-flex border border-white/10">{tab('today', 'Today')}{tab('alltime', 'All time')}</div>
+      {view === 'today' ? <Board board={board} limit={limit} />
+        : alltime === 'error' ? <p className="text-sm text-bone-dim" data-testid="alltime-error">Could not load the all-time board. Try again in a moment.</p>
+        : alltime === null ? <p className="text-sm text-bone-dim" data-testid="alltime-loading">Loading the all-time board…</p>
+        : <AllTimeList data={alltime} />}
+    </div>
+  );
+}
+
 /** Today's board: rank, nickname, member and score. Nicknames come from the server; nothing here identifies a person. */
 function Board({ board, limit = 10 }: { board: GameBoard; limit?: number }) {
   const rows = board.top.slice(0, limit);
@@ -437,6 +484,8 @@ export default function Play() {
   const [best, setBest] = useState(auth.gameBest ?? 0);
   const [board, setBoard] = useState<GameBoard | null>(null);
   const [boardState, setBoardState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [alltime, setAlltime] = useState<AllTimeBoard | null | 'error'>(null);
+  const [boardView, setBoardView] = useState<'today' | 'alltime'>('today');
   const [rank, setRank] = useState<Rank>({ status: 'none' });
   const runP = useRef<Promise<string> | null>(null);   // the server's id for that run, once it has been started
   const [hud, setHud] = useState({ picks: 0, shield: false, magnet: 0, slow: 0 });
@@ -444,6 +493,7 @@ export default function Play() {
   const game = useRef<Game>(createGame());
   const scene = useRef<Scene>(freshScene());
   const overAt = useRef(0);
+  const alltimeLoaded = useRef(false);        // once the all-time board has been opened, keep it fresh after each ranked run
   // Daily goals, streak and the sound switch live in the fan's account. savedRef always holds the latest, for the game loop.
   const [saved, setSaved] = useState<Saved | null>(auth.gameSaved ?? null);
   const savedRef = useRef<Saved | null>(saved);
@@ -474,6 +524,8 @@ export default function Play() {
     return getGameBoard().then((b) => { setBoard(b); setBoardState('ready'); }).catch(() => setBoardState('error'));
   }, []);
   useEffect(() => { void loadBoard(); }, [loadBoard]);
+  const loadAlltime = useCallback(() => getGameAlltime().then((b) => { alltimeLoaded.current = true; setAlltime(b); }).catch(() => setAlltime((cur) => (cur && cur !== 'error' ? cur : 'error'))), []);
+  const showView = (v: 'today' | 'alltime') => { setBoardView(v); if (v === 'alltime' && (alltime === null || alltime === 'error')) { setAlltime(null); void loadAlltime(); } };
 
   useEffect(() => { if (auth.gameBest && auth.gameBest > best) setBest(auth.gameBest); }, [auth.gameBest]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -587,7 +639,7 @@ export default function Play() {
           setRank({ status: 'posting' });
           const secs = Math.max(0.1, Math.floor(g.time * 100) / 100);
           runP.current.then((id) => submitGameScore(id, g.score, g.picks, secs))
-            .then((b) => { setBoard(b); setRank({ status: 'ranked', rank: b.mine?.rank }); })
+            .then((b) => { setBoard(b); setRank({ status: 'ranked', rank: b.mine?.rank }); if (alltimeLoaded.current) void loadAlltime(); })
             .catch((e: unknown) => { setRank({ status: 'unranked' }); if (String((e as Error)?.message ?? e).includes('WRONG_DAY')) void loadBoard(); });
         }
         if (g.score > best) { setBest(g.score); Promise.resolve().then(() => auth.saveGameBest(g.score)).catch(() => undefined); }
@@ -687,7 +739,7 @@ export default function Play() {
               </li>
             ))}
           </ul>
-          <div className="mt-8 flex flex-col gap-8"><Goals goals={goals} progress={progress} streak={streak} /><Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} /><Board board={board} limit={10} /></div></>}
+          <div className="mt-8 flex flex-col gap-8"><Goals goals={goals} progress={progress} streak={streak} /><Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} /><Boards board={board} alltime={alltime} view={boardView} onView={showView} limit={10} /></div></>}
         </div>
       ) : (
         <div className="mt-4 flex flex-col items-center gap-4" data-testid="stage">
@@ -740,7 +792,7 @@ export default function Play() {
           </div>
           {board && (phase === 'ready' || phase === 'over') && <Goals goals={goals} progress={progress} streak={streak} />}
           {board && (phase === 'ready' || phase === 'over') && <Trails picks={lifetime} current={trail.id} onChoose={chooseTrail} fresh={unlockedNow} />}
-          {board && (phase === 'ready' || phase === 'over') && <Board board={board} limit={5} />}
+          {board && (phase === 'ready' || phase === 'over') && <Boards board={board} alltime={alltime} view={boardView} onView={showView} limit={5} />}
           <p className="flex items-center gap-3 text-sm text-bone-dim"><Sprite member={member} size={2} /><span><strong className="text-white">{member.name}</strong> · best {best} m</span></p>
           <p className="max-w-md text-center text-xs text-bone-mute">Tap anywhere on the stage (or press space) to jump. Tap quickly for a hop, hold for a high jump, and tap again in the air for a second jump. Skim close over the gear for bonus metres, and follow the arcs of guitar picks: a whole arc is a Perfect. Bounce pads throw you high, so ride one and grab the arc above it. Loose planks in a wide gap fall soon after you land, so keep moving. A shield takes one hit, a magnet pulls picks in and the spotlight slows the stage for a few seconds. Everyone runs and jumps the same, so pick whoever you like.</p>
         </div>

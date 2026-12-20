@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { ApiError, toApiError } from './errors';
 import type {
-  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData, PredictionStats, ChampionBoard, GameBoard, Song } from './types';
+  AdminOverview, AnalyticsData, AudienceData, HallData, MatchupCountries, PulseData, HomeData, MatchupView, SongImport, StatsData, PredictionStats, ChampionBoard, GameBoard, AllTimeBoard, Song } from './types';
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new ApiError('NOT_CONFIGURED');
@@ -20,6 +20,7 @@ export const getAudience = () => rpc<AudienceData>('get_audience');
 export const adminAnalytics = (days: number) => rpc<AnalyticsData>('admin_analytics', { p_days: days });
 export const getChampionBoard = () => rpc<ChampionBoard>('get_champion_board');
 export const getGameBoard = () => rpc<GameBoard>('get_game_board');
+export const getGameAlltime = () => rpc<AllTimeBoard>('get_game_alltime');
 export const startGameRun = (member: string, day: string) => rpc<string>('start_game_run', { p_member: member, p_day: day });
 export const submitGameScore = (run: string, score: number, picks: number, secs: number) =>
   rpc<GameBoard>('submit_game_score', { p_run: run, p_score: score, p_picks: picks, p_secs: secs });
