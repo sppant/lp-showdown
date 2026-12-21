@@ -24,6 +24,14 @@ describe('privileges', () => {
     }
   });
 
+  it('does not let clients read the pairs still to come', async () => {
+    const u = await t.user();
+    for (const role of ['anon', 'authenticated'] as const) {
+      const rows = await t.as(role, u, () => t.q<{ status: string }>(`select status from public.matchups`));
+      expect(rows.map((r) => r.status), role).toEqual(['open']);
+    }
+  });
+
   it('keeps engine internals and the scheduler entry point away from clients', async () => {
     const u = await t.user();
     const m = await t.openMatchup();

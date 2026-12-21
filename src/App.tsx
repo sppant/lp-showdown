@@ -1,8 +1,8 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import Home from '@/pages/Home';
-import HallOfFame from '@/pages/HallOfFame';
+import Bracket from '@/pages/Bracket';
 import Statistics from '@/pages/Statistics';
 import Admin from '@/pages/Admin';
 import Play from '@/pages/Play';
@@ -21,7 +21,8 @@ export default function App() {
       <main className="relative z-10 flex-1">
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/hall-of-fame" element={<HallOfFame />} />
+          <Route path="/hall-of-fame" element={<Navigate to="/bracket" replace />} />
+          <Route path="/bracket" element={<Bracket />} />
           <Route path="/statistics" element={<Statistics />} />
           <Route path="/play" element={<Play />} />
           <Route path="/admin" element={<Admin />} />

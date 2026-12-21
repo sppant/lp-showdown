@@ -40,3 +40,11 @@
   .pulse-dot { animation: none; }
   * { scroll-behavior: auto !important; }
 }
+
+/* Bracket connectors: a line out of each feeding card, joined by a vertical bar where two meet. */
+.bk-kids { display: flex; flex: none; flex-direction: column; justify-content: center; }
+.bk-kids > li { position: relative; display: flex; align-items: center; justify-content: flex-end; padding: 0.375rem 0; }
+.bk-line { flex: 1 1 0; height: 1px; background: rgba(244, 241, 236, 0.3); }
+.bk-kids > li:not(:only-child)::after { content: ''; position: absolute; right: 0; width: 1px; background: rgba(244, 241, 236, 0.3); }
+.bk-kids > li:not(:only-child):first-child::after { top: 50%; bottom: 0; }
+.bk-kids > li:not(:only-child):last-child::after { top: 0; bottom: 50%; }

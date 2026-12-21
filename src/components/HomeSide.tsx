@@ -85,7 +85,7 @@ export function HomeSide({ cur, previous, pred, champion, onPickChampion }: { cu
                 ))}
               </ul>
             )}
-            <div className="mt-3 flex flex-wrap items-center gap-3"><ShareResultButton matchup={previous} /><Link to="/hall-of-fame" className="label hover:text-bone">All results →</Link></div>
+            <div className="mt-3 flex flex-wrap items-center gap-3"><ShareResultButton matchup={previous} /><Link to="/bracket" className="label hover:text-bone">All results →</Link></div>
           </Card>
         );
       })()}

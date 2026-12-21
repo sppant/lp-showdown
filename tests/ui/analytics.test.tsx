@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-const api = vi.hoisted(() => ({ adminAnalytics: vi.fn(), getAudience: vi.fn(), getStats: vi.fn(), getPulse: vi.fn(), getChampionBoard: vi.fn().mockResolvedValue(null) }));
+const api = vi.hoisted(() => ({ adminAnalytics: vi.fn(), getAudience: vi.fn(), getStats: vi.fn(), getChampionBoard: vi.fn().mockResolvedValue(null) }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/lib/auth', () => ({ useAuth: () => ({ configured: true }) }));
 
@@ -26,7 +26,7 @@ const data = {
   funnel: { visited: 18, listened: 5, signin_started: 4, signed_in: 3, voted: 7 },
 };
 
-beforeEach(() => { vi.clearAllMocks(); api.getPulse.mockResolvedValue(null); });
+beforeEach(() => { vi.clearAllMocks(); });
 
 describe('analytics dashboard', () => {
   it('shows totals, live visitors, countries with flags and the funnel', async () => {
@@ -97,29 +97,6 @@ describe('tracking client', () => {
   it('turns country codes into flags and names', () => {
     expect(flag('GR')).toBe('🇬🇷'); expect(flag('??')).toBe('🌐');
     expect(countryName('JP')).toBe('Japan'); expect(countryName('??')).toBe('Unknown');
-  });
-});
-
-describe('public community pulse', () => {
-  const stats = { tournament: { id: 't', name: 'T', status: 'active', total_matchups: 83, completed_matchups: 1 }, total_votes: 5, completed_matchups: 1, songs: 84, songs_alive: 83, stage: 'Round of 84', albums: [] };
-  it('shows aggregate fan stats to everyone, with no admin-only breakdowns', async () => {
-    api.getStats.mockResolvedValue(stats);
-    api.getAudience.mockResolvedValue({ countries: [], unknown_votes: 0, total_votes: 0 });
-    api.getPulse.mockResolvedValue({ days: 14, online_now: 1, countries_count: 3, series, hours: data.hours, previews: data.previews });
-    render(<MemoryRouter><Statistics /></MemoryRouter>);
-    expect(await screen.findByTestId('pulse')).toHaveTextContent('3 countries');
-    expect(screen.getByTestId('pulse-online')).toHaveTextContent('1 fan here now');
-    expect(screen.getByTestId('pulse-fans')).toHaveTextContent('18');
-    expect(screen.getByTestId('pulse-votes')).toHaveTextContent('7');
-    expect(screen.queryByText(/devices|browsers|traffic sources|funnel/i)).toBeNull();
-  });
-  it('stays hidden until there is some traffic', async () => {
-    api.getStats.mockResolvedValue(stats);
-    api.getAudience.mockResolvedValue({ countries: [], unknown_votes: 0, total_votes: 0 });
-    api.getPulse.mockResolvedValue({ days: 14, online_now: 0, countries_count: 0, series: series.map((s) => ({ ...s, pageviews: 0, visitors: 0, votes: 0, listens: 0 })), hours: [], previews: [] });
-    render(<MemoryRouter><Statistics /></MemoryRouter>);
-    await screen.findByTestId('album-bars');
-    expect(screen.queryByTestId('pulse')).toBeNull();
   });
 });
 

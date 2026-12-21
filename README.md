@@ -114,7 +114,7 @@ npm run dev:fixtures         # UI with in-memory placeholder data — no Supabas
    | `VITE_BASE_PATH` | *optional.* Defaults to `/<repo-name>/`. Use `/` for a custom domain or a `USER.github.io` repo. |
 4. Push to `main` — `.github/workflows/deploy.yml` runs typecheck + all tests, builds, and deploys.
 
-Routing on Pages: the app uses real URLs (`/hall-of-fame`, `/statistics`, `/admin`) with `basename` taken from the Vite base. The
+Routing on Pages: the app uses real URLs (`/bracket`, `/statistics`, `/admin`) with `basename` taken from the Vite base. The
 build copies `index.html` to `404.html`, so refreshing or deep-linking any route serves the SPA.
 
 ## Tests

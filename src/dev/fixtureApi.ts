@@ -76,7 +76,23 @@ export const makePrediction = async (_m: string, songId: string): Promise<Predic
 };
 export const castVote = async (_m: string, songId: string): Promise<MatchupView> => { voted = songId; return view(); };
 
+/** `?rounds` shows a made-up 8-song tournament a few rounds in, for working on the bracket. */
+const laterRounds = async (): Promise<HallData> => {
+  const h = await getHome();
+  const at = new Date().toISOString();
+  const [a, b, c, d, e, f, g, x] = FX_SONGS;
+  const m = (n: number, round: number, w: Song, l: Song) => ({
+    id: `fx-r${n}`, round_number: round, matchup_number: n, stage: '', day_number: n, starts_at: at, ends_at: at, finalized_at: at,
+    winner: w, loser: l, winner_votes: 60 + n, loser_votes: 40, total_votes: 100 + n, decided_by_tiebreak: false,
+  });
+  return {
+    tournament: { ...h.tournament!, song_count: 8 },
+    entries: [m(1, 1, a!, b!), m(2, 1, c!, d!), m(3, 1, e!, f!), m(4, 1, g!, x!), m(5, 2, a!, c!)],
+  };
+};
+
 export const getHallOfFame = async (): Promise<HallData> => {
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('rounds')) return laterRounds();
   const h = await getHome();
   const e = (n: number, w: Song, l: Song, wv: number, lv: number) => ({
     id: `fx-e${n}`, round_number: 1, matchup_number: n, stage: 'Round of 84', day_number: n,

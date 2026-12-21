@@ -4,7 +4,7 @@ import { useAuth } from '@/lib/auth';
 
 const NAV = [
   { to: '/', label: 'Daily Battle', end: true },
-  { to: '/hall-of-fame', label: 'Hall of Fame' },
+  { to: '/bracket', label: 'Bracket' },
   { to: '/statistics', label: 'Statistics' },
   { to: '/play', label: 'Play' },
 ];
